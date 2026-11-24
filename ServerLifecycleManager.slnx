@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/ServerLifecycleManager.Application/ServerLifecycleManager.Application.csproj" />
+    <Project Path="src/ServerLifecycleManager.Domain/ServerLifecycleManager.Domain.csproj" />
+    <Project Path="src/ServerLifecycleManager.Infrastructure/ServerLifecycleManager.Infrastructure.csproj" />
+    <Project Path="src/ServerLifecycleManager.Shared/ServerLifecycleManager.Shared.csproj" />
+    <Project Path="src/ServerLifecycleManager.Web/ServerLifecycleManager.Web.csproj" />
+  </Folder>
+</Solution>

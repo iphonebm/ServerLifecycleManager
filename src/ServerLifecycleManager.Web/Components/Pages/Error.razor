@@ -1,0 +1,35 @@
+﻿@page "/Error"
+@using System.Diagnostics
+
+<PageTitle>Erreur</PageTitle>
+
+<h1 class="text-danger">Une erreur est survenue.</h1>
+<h2 class="text-danger">La requête n’a pas pu être traitée.</h2>
+
+@if (ShowRequestId)
+{
+    <p>
+        <strong>Identifiant de requête :</strong> <code>@RequestId</code>
+    </p>
+}
+
+<h3>Mode de développement</h3>
+<p>
+    Le mode <strong>Development</strong> peut afficher des informations supplémentaires sur l’erreur.
+</p>
+<p>
+    <strong>Ne l’activez pas sur une application déployée.</strong>
+    Il pourrait révéler des informations sensibles aux utilisateurs. Pour le débogage local, définissez la variable d’environnement
+    <strong>ASPNETCORE_ENVIRONMENT</strong> sur <strong>Development</strong>, puis redémarrez l’application.
+</p>
+
+@code{
+    [CascadingParameter]
+    private HttpContext? HttpContext { get; set; }
+
+    private string? RequestId { get; set; }
+    private bool ShowRequestId => !string.IsNullOrEmpty(RequestId);
+
+    protected override void OnInitialized() =>
+        RequestId = Activity.Current?.Id ?? HttpContext?.TraceIdentifier;
+}
