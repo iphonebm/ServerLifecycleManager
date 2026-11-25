@@ -9,6 +9,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.Extensions.Options;
 using ServerLifecycleManager.Application.Integrations;
+using ServerLifecycleManager.Infrastructure.Persistence;
 
 namespace ServerLifecycleManager.Infrastructure.Integrations;
 
@@ -200,10 +201,7 @@ public sealed class IntegrationConnectionTester(
 	}
 
 	private static bool IsWidNamedPipe(string dataSource) =>
-		string.Equals(
-			dataSource.Trim(),
-			@"np:\\.\pipe\MICROSOFT##WID\tsql\query",
-			StringComparison.OrdinalIgnoreCase);
+		DatabaseConnectionStringPolicy.IsWidNamedPipe(dataSource);
 
 	private static bool TryCreateHttpsUri(string baseUrl, string relativePath, out Uri uri)
 	{

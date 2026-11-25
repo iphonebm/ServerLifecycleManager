@@ -4,26 +4,40 @@ using System.Net.Sockets;
 using MailKit;
 using MailKit.Net.Smtp;
 using MailKit.Security;
+using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 using MimeKit;
 using ServerLifecycleManager.Application.Email;
 
 namespace ServerLifecycleManager.Infrastructure.Email;
 
 public sealed class SmtpEmailSender(
-	IOptions<EmailGatewayOptions> options,
+	ISmtpGatewaySettingsManager settingsManager,
 	ILogger<SmtpEmailSender> logger) : IEmailSender
 {
-	private readonly EmailGatewayOptions _options = options.Value;
-
 	public async Task<EmailDeliveryResult> SendAsync(
 		string recipient,
 		string subject,
 		string body,
 		CancellationToken cancellationToken = default)
 	{
-		if (!TryValidateOptions(out var from, out var validationMessage))
+		SmtpGatewaySettings settings;
+		try
+		{
+			settings = await settingsManager.GetForSendingAsync(cancellationToken);
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("SMTP settings could not be loaded due to SQL error {ErrorNumber}.", exception.Number);
+			return EmailDeliveryResult.Failure("La configuration SMTP est inaccessible. Vérifiez la base et appliquez les migrations avant l’envoi.");
+		}
+		catch (InvalidOperationException exception)
+		{
+			logger.LogError("SMTP settings could not be loaded: {ErrorMessage}", exception.Message);
+			return EmailDeliveryResult.Failure(exception.Message);
+		}
+
+		if (!TryValidateOptions(settings, out var from, out var validationMessage))
 		{
 			return EmailDeliveryResult.Failure(validationMessage);
 		}
@@ -55,17 +69,17 @@ public sealed class SmtpEmailSender(
 		{
 			using var client = new SmtpClient
 			{
-				Timeout = _options.TimeoutSeconds * 1000
+				Timeout = settings.TimeoutSeconds * 1000
 			};
 
-			var socketOptions = _options.UseSslOnConnect
+			var socketOptions = settings.UseSslOnConnect
 				? SecureSocketOptions.SslOnConnect
 				: SecureSocketOptions.StartTls;
 
-			await client.ConnectAsync(_options.Host.Trim(), _options.Port, socketOptions, cancellationToken);
-			if (!string.IsNullOrWhiteSpace(_options.Username))
+			await client.ConnectAsync(settings.Host.Trim(), settings.Port, socketOptions, cancellationToken);
+			if (!string.IsNullOrWhiteSpace(settings.Username))
 			{
-				await client.AuthenticateAsync(_options.Username, _options.Password, cancellationToken);
+				await client.AuthenticateAsync(settings.Username, settings.Password, cancellationToken);
 			}
 
 			var sendResult = await client.SendAsync(message, cancellationToken);
@@ -79,7 +93,7 @@ public sealed class SmtpEmailSender(
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 		{
-			logger.LogWarning("SMTP delivery timed out after {TimeoutSeconds} seconds.", _options.TimeoutSeconds);
+			logger.LogWarning("SMTP delivery timed out after {TimeoutSeconds} seconds.", settings.TimeoutSeconds);
 			return EmailDeliveryResult.Failure("Le délai d’envoi vers la passerelle SMTP est dépassé.");
 		}
 		catch (CommandException exception)
@@ -124,33 +138,33 @@ public sealed class SmtpEmailSender(
 		return EmailDeliveryResult.Failure("La passerelle SMTP a refusé ou interrompu l’envoi. Vérifiez sa configuration et ses journaux.");
 	}
 
-	private bool TryValidateOptions(out MailboxAddress sender, out string message)
+	private static bool TryValidateOptions(SmtpGatewaySettings settings, out MailboxAddress sender, out string message)
 	{
 		sender = new MailboxAddress(string.Empty, "noreply@example.invalid");
-		if (string.IsNullOrWhiteSpace(_options.Host)
-			|| Uri.CheckHostName(_options.Host.Trim()) == UriHostNameType.Unknown
-			|| _options.Port is < 1 or > 65535
-			|| _options.TimeoutSeconds is < 1 or > 120)
+		if (string.IsNullOrWhiteSpace(settings.Host)
+			|| Uri.CheckHostName(settings.Host.Trim()) == UriHostNameType.Unknown
+			|| settings.Port is < 1 or > 65535
+			|| settings.TimeoutSeconds is < 1 or > 120)
 		{
 			message = "La passerelle SMTP n’est pas correctement configurée (hôte, port ou délai).";
 			return false;
 		}
 
-		if (!TryParseMailbox(_options.SenderAddress, out sender))
+		if (!TryParseMailbox(settings.SenderAddress, out sender))
 		{
 			message = "L’adresse d’expéditeur configurée est invalide.";
 			return false;
 		}
 
-		var hasUsername = !string.IsNullOrWhiteSpace(_options.Username);
-		var hasPassword = !string.IsNullOrWhiteSpace(_options.Password);
+		var hasUsername = !string.IsNullOrWhiteSpace(settings.Username);
+		var hasPassword = !string.IsNullOrWhiteSpace(settings.Password);
 		if (hasUsername != hasPassword)
 		{
 			message = "La configuration SMTP doit fournir à la fois un identifiant et un mot de passe, ou aucun des deux.";
 			return false;
 		}
 
-		sender.Name = _options.SenderName;
+		sender.Name = settings.SenderName;
 		message = string.Empty;
 		return true;
 	}

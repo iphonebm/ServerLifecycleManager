@@ -1,22 +1,47 @@
 using Microsoft.AspNetCore.Authentication.Negotiate;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.EntityFrameworkCore;
 using MudBlazor.Services;
+using ServerLifecycleManager.Application.Database;
 using ServerLifecycleManager.Application.Email;
 using ServerLifecycleManager.Application.Integrations;
+using ServerLifecycleManager.Application.Reforms;
 using ServerLifecycleManager.Infrastructure.Email;
 using ServerLifecycleManager.Infrastructure.Integrations;
+using ServerLifecycleManager.Infrastructure.Persistence;
 using ServerLifecycleManager.Web.Components;
 using ServerLifecycleManager.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
-    .AddNegotiate();
+if (builder.Environment.IsDevelopment())
+{
+    builder.Services.AddAuthentication(DevelopmentAuthenticationHandler.SchemeName)
+        .AddScheme<Microsoft.AspNetCore.Authentication.AuthenticationSchemeOptions, DevelopmentAuthenticationHandler>(
+            DevelopmentAuthenticationHandler.SchemeName,
+            _ => { });
+}
+else
+{
+    builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
+        .AddNegotiate();
+}
 builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthorizationPolicies.Administrators, policy =>
         policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.AdministratorsGroup)));
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.Configure<IntegrationOptions>(builder.Configuration.GetSection(IntegrationOptions.SectionName));
 builder.Services.Configure<EmailGatewayOptions>(builder.Configuration.GetSection(EmailGatewayOptions.SectionName));
+builder.Services.AddDataProtection().SetApplicationName("ServerLifecycleManager");
+var databaseConnectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
+if (!string.IsNullOrWhiteSpace(databaseConnectionString))
+{
+    databaseConnectionString = DatabaseConnectionStringPolicy.EnforceTransportSecurity(databaseConnectionString);
+}
+builder.Services.AddDbContext<ServerLifecycleManagerDbContext>(options =>
+    options.UseSqlServer(databaseConnectionString ?? string.Empty));
+builder.Services.AddScoped<ISmtpGatewaySettingsManager, SmtpGatewaySettingsManager>();
+builder.Services.AddScoped<IDatabaseSchemaManager, DatabaseSchemaManager>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -27,6 +52,10 @@ builder.Services.AddHttpClient("MECM", client => client.Timeout = TimeSpan.FromS
         AllowAutoRedirect = false
     });
 builder.Services.AddScoped<IIntegrationConnectionTester, IntegrationConnectionTester>();
+builder.Services.AddScoped<ActiveDirectoryInventoryLookup>();
+builder.Services.AddScoped<DnsInventoryLookup>();
+builder.Services.AddScoped<IServerInventoryLookup, ServerInventoryLookup>();
+builder.Services.AddScoped<IReformRequestService, ReformRequestService>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

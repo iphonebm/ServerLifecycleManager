@@ -7,6 +7,15 @@ public sealed class IntegrationOptions
 	public GlpiOptions Glpi { get; set; } = new();
 
 	public MecmOptions Mecm { get; set; } = new();
+
+	public ActiveDirectoryOptions ActiveDirectory { get; set; } = new();
+}
+
+public sealed class ActiveDirectoryOptions
+{
+	public string LdapServer { get; set; } = string.Empty;
+
+	public string SearchBaseDn { get; set; } = string.Empty;
 }
 
 public sealed class GlpiOptions

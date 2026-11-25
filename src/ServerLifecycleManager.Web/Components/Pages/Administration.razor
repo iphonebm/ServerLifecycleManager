@@ -1,124 +1,236 @@
 @page "/administration"
 @attribute [Authorize(Policy = AuthorizationPolicies.Administrators)]
+@using System.Net.Mail
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.Extensions.Options
+@using ServerLifecycleManager.Application.Database
 @using ServerLifecycleManager.Application.Email
 @using ServerLifecycleManager.Application.Integrations
-@using ServerLifecycleManager.Infrastructure.Email
 @using ServerLifecycleManager.Infrastructure.Integrations
 @using ServerLifecycleManager.Web.Security
 @inject IIntegrationConnectionTester ConnectionTester
 @inject IOptions<IntegrationOptions> IntegrationOptions
+@inject ISmtpGatewaySettingsManager SmtpSettingsManager
+@inject IDatabaseSchemaManager DatabaseSchemaManager
+@inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IEmailSender EmailSender
-@inject IOptions<EmailGatewayOptions> EmailOptions
 
-<PageTitle>Administration des intégrations</PageTitle>
+<PageTitle>Administration</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="pa-0">
-	<MudText Typo="Typo.h4" GutterBottom="true">Administration des intégrations</MudText>
-	<MudAlert Severity="Severity.Info" Class="mb-4">
-		Cette page vérifie les connexions en lecture seule. Les identifiants ne sont jamais affichés ni enregistrés par l’interface.
-		Les serveurs ne sont pas encore importés dans une base de données.
-	</MudAlert>
+<MudContainer MaxWidth="MaxWidth.Large" Class="administration-page pa-0">
+	<MudText Typo="Typo.h4" GutterBottom="true">Administration</MudText>
+	<MudText Typo="Typo.body1" Class="mb-4">Gérez les connexions, la base de données et les notifications de Server Lifecycle Manager.</MudText>
 
-	<MudGrid>
-		<MudItem xs="12" md="6">
-			<MudPaper Class="pa-6" Elevation="1">
-				<MudText Typo="Typo.h6" GutterBottom="true">GLPI — API REST OAuth2</MudText>
-				<MudText Typo="Typo.body2" Class="mb-4">URL configurée : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Glpi.BaseUrl) ? "Non configurée" : IntegrationOptions.Value.Glpi.BaseUrl)</MudText>
-				<MudText Typo="Typo.body2" Class="mb-4">Le test valide l’authentification et l’accès en lecture à l’inventaire des ordinateurs.</MudText>
-				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingGlpi" OnClick="TestGlpiAsync">
-					@(_testingGlpi ? "Test en cours…" : "Tester GLPI")
-				</MudButton>
-				@if (_glpiResult is not null)
-				{
-					<MudAlert Severity="@(_glpiResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
-						@_glpiResult.Message — @_glpiResult.CheckedAt.ToLocalTime().ToString("g")
-					</MudAlert>
-				}
-			</MudPaper>
-		</MudItem>
+	<MudTabs Rounded="true" Border="true" Elevation="1" PanelClass="pa-4">
+		<MudTabPanel Text="Inventaire">
+			<MudText Typo="Typo.h6" Class="mb-1">Sources d’inventaire</MudText>
+			<MudText Typo="Typo.body2" Class="mb-4">Les URL GLPI, MECM et Active Directory proviennent de la configuration sécurisée de l’hôte. La recherche LDAP nécessite LDAPS et utilise l’identité Windows du processus.</MudText>
+			<MudAlert Severity="@(_activeDirectoryConfigured ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-4">Active Directory : @(_activeDirectoryConfigured ? $"LDAPS configuré sur {IntegrationOptions.Value.ActiveDirectory.LdapServer}" : "non configuré — renseignez LdapServer et SearchBaseDn dans Integrations:ActiveDirectory")</MudAlert>
+			<MudGrid Spacing="3">
+				<MudItem xs="12" md="6">
+					<MudPaper Class="admin-card pa-5" Elevation="0">
+						<MudText Typo="Typo.h6" GutterBottom="true">GLPI — API REST OAuth2</MudText>
+						<MudText Typo="Typo.body2" Class="mb-3">URL : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Glpi.BaseUrl) ? "Non configurée" : IntegrationOptions.Value.Glpi.BaseUrl)</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Vérifie l’authentification et l’accès en lecture à l’inventaire des ordinateurs.</MudText>
+						<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingGlpi" OnClick="TestGlpiAsync">
+							@(_testingGlpi ? "Test en cours…" : "Tester GLPI")
+						</MudButton>
+						@if (_glpiResult is not null)
+						{
+							<MudAlert Severity="@(_glpiResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+								@_glpiResult.Message — @_glpiResult.CheckedAt.ToLocalTime().ToString("g")
+							</MudAlert>
+						}
+					</MudPaper>
+				</MudItem>
+				<MudItem xs="12" md="6">
+					<MudPaper Class="admin-card pa-5" Elevation="0">
+						<MudText Typo="Typo.h6" GutterBottom="true">MECM — AdminService</MudText>
+						<MudText Typo="Typo.body2" Class="mb-3">URL : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Mecm.AdminServiceUrl) ? "Non configurée" : IntegrationOptions.Value.Mecm.AdminServiceUrl)</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Utilise l’identité Windows du processus et vérifie l’accès en lecture à SMS_Site.</MudText>
+						<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">
+							@(_testingMecm ? "Test en cours…" : "Tester MECM")
+						</MudButton>
+						@if (_mecmResult is not null)
+						{
+							<MudAlert Severity="@(_mecmResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+								@_mecmResult.Message — @_mecmResult.CheckedAt.ToLocalTime().ToString("g")
+							</MudAlert>
+						}
+					</MudPaper>
+				</MudItem>
+			</MudGrid>
+		</MudTabPanel>
 
-		<MudItem xs="12" md="6">
-			<MudPaper Class="pa-6" Elevation="1">
-				<MudText Typo="Typo.h6" GutterBottom="true">MECM — AdminService</MudText>
-				<MudText Typo="Typo.body2" Class="mb-4">URL configurée : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Mecm.AdminServiceUrl) ? "Non configurée" : IntegrationOptions.Value.Mecm.AdminServiceUrl)</MudText>
-				<MudText Typo="Typo.body2" Class="mb-4">Le test utilise l’identité Windows du processus et vérifie l’accès en lecture à SMS_Site.</MudText>
-				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">
-					@(_testingMecm ? "Test en cours…" : "Tester MECM")
-				</MudButton>
-				@if (_mecmResult is not null)
-				{
-					<MudAlert Severity="@(_mecmResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
-						@_mecmResult.Message — @_mecmResult.CheckedAt.ToLocalTime().ToString("g")
-					</MudAlert>
-				}
-			</MudPaper>
-		</MudItem>
-
-		<MudItem xs="12">
-			<MudPaper Class="pa-6" Elevation="1">
-				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
+		<MudTabPanel Text="Base de données">
+			<MudPaper Class="admin-card pa-5" Elevation="0">
+				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server / Windows Internal Database</MudText>
 				@if (_sqlServerInfo is { IsConfigured: true })
 				{
-					<MudText Typo="Typo.body2" Class="mb-4">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode — Mode : @_sqlServerInfo.ConnectionMode</MudText>
+					<MudText Typo="Typo.body2" Class="mb-3">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode — Mode : @_sqlServerInfo.ConnectionMode</MudText>
 				}
 				else
 				{
-					<MudText Typo="Typo.body2" Class="mb-4">Connexion non configurée ou invalide.</MudText>
+					<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Connexion non configurée ou invalide. Renseignez ConnectionStrings:ServerLifecycleManager dans la configuration protégée de l’hôte.</MudAlert>
 				}
-				<MudText Typo="Typo.body2" Class="mb-4">SQL Server réseau utilise TLS avec validation du certificat. WID local utilise son canal nommé et l’authentification Windows, sans TLS sur ce canal. Le test exécute uniquement une requête en lecture.</MudText>
-				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingSqlServer" OnClick="TestSqlServerAsync">
-					@(_testingSqlServer ? "Test en cours…" : "Tester SQL Server")
-				</MudButton>
+				<MudText Typo="Typo.body2" Class="mb-4">SQL Server réseau utilise TLS avec validation du certificat. WID local utilise son canal nommé et l’authentification Windows. Le test vérifie la connexion ; la mise à jour du schéma crée les tables définies par les migrations.</MudText>
+				<div class="admin-actions">
+					<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingSqlServer || _sqlServerInfo is not { IsConfigured: true }" OnClick="TestSqlServerAsync">
+						@(_testingSqlServer ? "Test en cours…" : "Tester la connexion")
+					</MudButton>
+					<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_updatingSchema || _sqlServerInfo is not { IsConfigured: true }" OnClick="ApplySchemaAsync">
+						@(_updatingSchema ? "Mise à jour…" : "Créer / mettre à jour les tables")
+					</MudButton>
+				</div>
 				@if (_sqlServerResult is not null)
 				{
 					<MudAlert Severity="@(_sqlServerResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
 						@_sqlServerResult.Message — @_sqlServerResult.CheckedAt.ToLocalTime().ToString("g")
 					</MudAlert>
 				}
-			</MudPaper>
-		</MudItem>
-
-		<MudItem xs="12">
-			<MudPaper Class="pa-6" Elevation="1">
-				<MudText Typo="Typo.h6" GutterBottom="true">Passerelle courriel — SMTP</MudText>
-				<MudText Typo="Typo.body2" Class="mb-2">Serveur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.Host) ? "Non configuré" : EmailOptions.Value.Host) — Port : @EmailOptions.Value.Port</MudText>
-				<MudText Typo="Typo.body2" Class="mb-4">Expéditeur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.SenderAddress) ? "Non configuré" : EmailOptions.Value.SenderAddress) — Sécurité : @(EmailOptions.Value.UseSslOnConnect ? "TLS implicite" : "STARTTLS obligatoire")</MudText>
-				<MudTextField T="string" @bind-Value="_testRecipient" Label="Adresse destinataire du test" InputType="InputType.Email" Required="true" Immediate="true" Class="mb-3" />
-				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_sendingTestEmail || string.IsNullOrWhiteSpace(_testRecipient)" OnClick="SendTestEmailAsync">
-					@(_sendingTestEmail ? "Envoi en cours…" : "Envoyer un courriel de test")
-				</MudButton>
-				@if (_emailResult is not null)
+				@if (_schemaResult is not null)
 				{
-					<MudAlert Severity="@(_emailResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
-						@_emailResult.Message
-					</MudAlert>
+					<MudAlert Severity="@(_schemaResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">@_schemaResult.Message</MudAlert>
 				}
 			</MudPaper>
-		</MudItem>
-	</MudGrid>
+		</MudTabPanel>
 
-	<MudText Typo="Typo.caption" Class="d-block mt-4">
-		Les paramètres de passerelle sont fournis par la configuration sécurisée de l’hôte. Aucun secret n’est affiché ni stocké par l’interface.
-	</MudText>
+		<MudTabPanel Text="Courriel (SMTP)">
+			<MudPaper Class="admin-card pa-5" Elevation="0">
+				<MudText Typo="Typo.h6" GutterBottom="true">Passerelle courriel</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">Configurez ici les paramètres SMTP. Le mot de passe est chiffré avant stockage dans la base ; il n’est jamais relu dans l’interface.</MudText>
+				@if (_smtpSettings is null)
+				{
+					<MudAlert Severity="Severity.Warning" Dense="true">@(_smtpLoadResult?.Message ?? "Chargement de la configuration SMTP…") Appliquez d’abord le schéma dans l’onglet Base de données si les tables ne sont pas encore créées.</MudAlert>
+				}
+				else
+				{
+					@if (_smtpLoadResult is { IsSuccess: false })
+					{
+						<MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_smtpLoadResult.Message</MudAlert>
+					}
+					else if (!string.IsNullOrWhiteSpace(_smtpLoadResult?.Message))
+					{
+						<MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">@_smtpLoadResult.Message</MudAlert>
+					}
+					<MudGrid Spacing="2">
+						<MudItem xs="12" md="8">
+							<MudTextField T="string" @bind-Value="_smtpHost" Label="Serveur SMTP" Placeholder="smtp.exemple.intra" Variant="Variant.Outlined" MaxLength="255" Required="true" />
+						</MudItem>
+						<MudItem xs="12" md="4">
+							<MudNumericField T="int" @bind-Value="_smtpPort" Label="Port" Variant="Variant.Outlined" Min="1" Max="65535" Required="true" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<MudTextField T="string" @bind-Value="_smtpSenderAddress" Label="Adresse de l’expéditeur" InputType="InputType.Email" Variant="Variant.Outlined" MaxLength="320" Required="true" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<MudTextField T="string" @bind-Value="_smtpSenderName" Label="Nom de l’expéditeur" Variant="Variant.Outlined" MaxLength="200" Required="true" />
+						</MudItem>
+						<MudItem xs="12">
+							<MudCheckBox T="bool" @bind-Value="_smtpUseSslOnConnect" Label="TLS implicite (désactivé : STARTTLS obligatoire)" Color="Color.Primary" />
+						</MudItem>
+						<MudItem xs="12">
+							<MudCheckBox T="bool" @bind-Value="_smtpAuthenticationEnabled" Label="La passerelle exige une authentification" Color="Color.Primary" />
+						</MudItem>
+						@if (_smtpAuthenticationEnabled)
+						{
+							<MudItem xs="12" md="6">
+								<MudTextField T="string" @bind-Value="_smtpUsername" Label="Identifiant SMTP" Variant="Variant.Outlined" MaxLength="256" Required="true" />
+							</MudItem>
+							<MudItem xs="12" md="6">
+								<MudTextField T="string" @bind-Value="_smtpPassword" Label="Mot de passe SMTP" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="1000" Placeholder="@(_smtpHasCredentials ? "Laisser vide pour conserver le mot de passe actuel" : "Saisir le mot de passe")" />
+							</MudItem>
+						}
+						<MudItem xs="12" md="4">
+							<MudNumericField T="int" @bind-Value="_smtpTimeoutSeconds" Label="Délai maximum (secondes)" Variant="Variant.Outlined" Min="1" Max="120" Required="true" />
+						</MudItem>
+						<MudItem xs="12">
+							<div class="admin-actions">
+								<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingSmtp || _sqlServerInfo is not { IsConfigured: true }" OnClick="SaveSmtpSettingsAsync">
+									@(_savingSmtp ? "Enregistrement…" : "Enregistrer la configuration")
+								</MudButton>
+							</div>
+						</MudItem>
+					</MudGrid>
+					@if (_smtpSaveResult is not null)
+					{
+						<MudAlert Severity="@(_smtpSaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">@_smtpSaveResult.Message</MudAlert>
+					}
+					<MudDivider Class="my-5" />
+					<MudText Typo="Typo.subtitle1" Class="mb-2">Tester l’envoi</MudText>
+					<div class="admin-test-email">
+						<MudTextField T="string" @bind-Value="_testRecipient" Label="Adresse destinataire du test" InputType="InputType.Email" Variant="Variant.Outlined" Required="true" />
+						<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_sendingTestEmail || string.IsNullOrWhiteSpace(_testRecipient)" OnClick="SendTestEmailAsync">
+							@(_sendingTestEmail ? "Envoi en cours…" : "Envoyer un courriel de test")
+						</MudButton>
+					</div>
+					@if (_emailResult is not null)
+					{
+						<MudAlert Severity="@(_emailResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">@_emailResult.Message</MudAlert>
+					}
+				}
+			</MudPaper>
+		</MudTabPanel>
+	</MudTabs>
 </MudContainer>
 
 @code {
 	private bool _testingGlpi;
 	private bool _testingMecm;
 	private bool _testingSqlServer;
+	private bool _updatingSchema;
+	private bool _savingSmtp;
 	private bool _sendingTestEmail;
 	private string _testRecipient = string.Empty;
+	private string _smtpHost = string.Empty;
+	private int _smtpPort = 587;
+	private bool _smtpUseSslOnConnect;
+	private string _smtpSenderAddress = string.Empty;
+	private string _smtpSenderName = "Server Lifecycle Manager";
+	private bool _smtpAuthenticationEnabled;
+	private string _smtpUsername = string.Empty;
+	private string _smtpPassword = string.Empty;
+	private bool _smtpHasCredentials;
+	private int _smtpTimeoutSeconds = 15;
 	private IntegrationConnectionStatus? _glpiResult;
 	private IntegrationConnectionStatus? _mecmResult;
 	private IntegrationConnectionStatus? _sqlServerResult;
 	private SqlServerConnectionInfo? _sqlServerInfo;
+	private DatabaseSchemaUpdateResult? _schemaResult;
 	private EmailDeliveryResult? _emailResult;
+	private SmtpSettingsOperationResult? _smtpLoadResult;
+	private SmtpSettingsOperationResult? _smtpSaveResult;
+	private SmtpGatewayAdminSettings? _smtpSettings;
+	private bool _activeDirectoryConfigured;
 
-	protected override void OnInitialized()
+	protected override async Task OnInitializedAsync()
 	{
+		_activeDirectoryConfigured = !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.LdapServer)
+			&& !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.SearchBaseDn);
 		_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
+		await LoadSmtpSettingsAsync();
+	}
+
+	private async Task LoadSmtpSettingsAsync()
+	{
+		var result = await SmtpSettingsManager.GetForAdministrationAsync();
+		_smtpSettings = result.Settings;
+		_smtpLoadResult = result.Result;
+		if (_smtpSettings is null)
+		{
+			return;
+		}
+
+		_smtpHost = _smtpSettings.Host;
+		_smtpPort = _smtpSettings.Port;
+		_smtpUseSslOnConnect = _smtpSettings.UseSslOnConnect;
+		_smtpSenderAddress = _smtpSettings.SenderAddress;
+		_smtpSenderName = _smtpSettings.SenderName;
+		_smtpAuthenticationEnabled = _smtpSettings.HasCredentials;
+		_smtpUsername = _smtpSettings.Username;
+		_smtpHasCredentials = _smtpSettings.HasCredentials;
+		_smtpTimeoutSeconds = _smtpSettings.TimeoutSeconds;
 	}
 
 	private async Task TestGlpiAsync()
@@ -157,6 +269,72 @@
 		finally
 		{
 			_testingSqlServer = false;
+		}
+	}
+
+	private async Task ApplySchemaAsync()
+	{
+		_updatingSchema = true;
+		try
+		{
+			_schemaResult = await DatabaseSchemaManager.ApplyMigrationsAsync();
+			if (_schemaResult.IsSuccess)
+			{
+				await LoadSmtpSettingsAsync();
+			}
+		}
+		finally
+		{
+			_updatingSchema = false;
+		}
+	}
+
+	private async Task SaveSmtpSettingsAsync()
+	{
+		_smtpSaveResult = null;
+		if (string.IsNullOrWhiteSpace(_smtpHost)
+			|| Uri.CheckHostName(_smtpHost.Trim()) == UriHostNameType.Unknown
+			|| _smtpPort is < 1 or > 65535
+			|| _smtpTimeoutSeconds is < 1 or > 120
+			|| string.IsNullOrWhiteSpace(_smtpSenderName)
+			|| !MailAddress.TryCreate(_smtpSenderAddress, out var sender)
+			|| !string.Equals(sender.Address, _smtpSenderAddress.Trim(), StringComparison.OrdinalIgnoreCase))
+		{
+			_smtpSaveResult = new SmtpSettingsOperationResult(false, "Vérifiez le serveur, le port, le délai et l’adresse d’expéditeur.");
+			return;
+		}
+
+		if (_smtpAuthenticationEnabled
+			&& (string.IsNullOrWhiteSpace(_smtpUsername)
+				|| (string.IsNullOrWhiteSpace(_smtpPassword) && !_smtpHasCredentials)))
+		{
+			_smtpSaveResult = new SmtpSettingsOperationResult(false, "Saisissez l’identifiant et le mot de passe SMTP, ou désactivez l’authentification si le relais n’en a pas besoin.");
+			return;
+		}
+
+		_savingSmtp = true;
+		try
+		{
+			var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			var settings = new SmtpGatewaySettings(
+				_smtpHost.Trim(),
+				_smtpPort,
+				_smtpUseSslOnConnect,
+				_smtpSenderAddress.Trim(),
+				_smtpSenderName.Trim(),
+				_smtpAuthenticationEnabled ? _smtpUsername.Trim() : string.Empty,
+				_smtpAuthenticationEnabled ? _smtpPassword : string.Empty,
+				_smtpTimeoutSeconds);
+			_smtpSaveResult = await SmtpSettingsManager.SaveAsync(settings, authState.User.Identity?.Name ?? "Unknown");
+			_smtpPassword = string.Empty;
+			if (_smtpSaveResult.IsSuccess)
+			{
+				await LoadSmtpSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingSmtp = false;
 		}
 	}
 

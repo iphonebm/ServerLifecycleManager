@@ -14,7 +14,7 @@
         <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
                        Color="Color.Inherit"
                        aria-label="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
-                       Title="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
+                       title="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
                        OnClick="ToggleThemeAsync" />
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive">

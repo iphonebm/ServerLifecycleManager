@@ -9,7 +9,7 @@ Application intranet de gestion des demandes de réforme de serveurs.
 - Visual Studio 2026 avec la charge de travail ASP.NET et développement Web, ou un terminal PowerShell.
 - Accès Internet ou à une source NuGet configurée pour restaurer les packages.
 
-SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local. L’authentification Windows est configurée pour protéger l’administration ; l’accès à `/administration` requiert une session Windows et l’appartenance au groupe `SRVREF_ADMIN`. La connexion SQL Server peut être configurée et testée depuis l’administration ; le modèle de données et les migrations restent à créer.
+SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local. En environnement `Development`, l’application utilise automatiquement une identité locale de démonstration avec accès administrateur, afin de tester le tableau de bord sans domaine. Cette identité de développement n’est pas une authentification réelle : ne déployez jamais l’application avec l’environnement `Development` ni ne l’exposez sur le réseau. Dans les autres environnements, l’authentification Windows/AD protège l’administration, réservée au groupe `SRVREF_ADMIN`. La connexion SQL Server peut être configurée et testée depuis l’administration ; le schéma initial, l’audit et les fiches brouillon disposent déjà de migrations EF Core, tandis que le workflow métier détaillé reste à créer.
 
 ## Installation et lancement en local
 
@@ -36,19 +36,23 @@ L’adresse correspondante est <http://localhost:5166/>.
 
 ## Connexions GLPI et MECM
 
-La page `/administration` permet aux membres du groupe Windows/AD `SRVREF_ADMIN` de tester les connecteurs en lecture seule. La page n’affiche et ne conserve aucun secret. Les deux connecteurs sont configurés sur l’hôte ; les URL et identifiants doivent être renseignés avant de lancer les tests. Sur un poste hors domaine ou avec un compte qui n’appartient pas à ce groupe, l’administration restera inaccessible.
+La page `/administration` permet de tester les connecteurs en lecture seule. Hors environnement `Development`, son accès est réservé aux membres du groupe Windows/AD `SRVREF_ADMIN`. En développement local, l’identité de démonstration donne accès à cette page sans fournir une authentification de production. Les secrets GLPI/MECM sont configurés sur l’hôte et ne sont pas affichés. Le secret SMTP est, lui, saisi dans l’interface et chiffré avant son stockage dans SQL Server ; il n’est jamais relu dans l’interface.
 
-Dans `src/ServerLifecycleManager.Web/appsettings.json`, renseignez les paramètres non secrets :
+Dans `src/ServerLifecycleManager.Web/appsettings.json` ou via les variables d’environnement, renseignez les paramètres non secrets :
 
 - `Integrations:Glpi:BaseUrl` : URL racine GLPI, par exemple `https://glpi.exemple.intra/`.
 - `Integrations:Glpi:ClientId` et `Integrations:Glpi:Username` : client OAuth2 et compte technique GLPI.
 - `Integrations:Mecm:AdminServiceUrl` : URL AdminService, par exemple `https://smsprovider.exemple.intra/AdminService`.
+- `Integrations:ActiveDirectory:LdapServer` : URL LDAPS, par exemple `ldaps://dc01.exemple.intra:636`.
+- `Integrations:ActiveDirectory:SearchBaseDn` : base de recherche, par exemple `DC=exemple,DC=intra`.
+
+La recherche AD utilise l’identité Windows du processus (en IIS, l’identité du pool) avec Negotiate et valide le certificat LDAPS. Aucun mot de passe AD n’est stocké dans l’application. Exemple de variables d’environnement : `Integrations__ActiveDirectory__LdapServer` et `Integrations__ActiveDirectory__SearchBaseDn`.
 
 Pour GLPI, enregistrez un client OAuth2 autorisant le flux `password` et le scope `api`, puis un compte technique avec les droits de lecture minimaux sur l’inventaire. Fournissez le secret client et le mot de passe au processus via la configuration protégée de l’hôte, sous les noms `Integrations__Glpi__ClientSecret` et `Integrations__Glpi__Password`. Ne les ajoutez jamais à `appsettings.json`, au dépôt ou aux journaux.
 
 Pour MECM, le connecteur utilise l’authentification Windows intégrée de l’identité qui exécute l’application. Accordez à cette identité un rôle MECM limité à la lecture des données nécessaires et activez AdminService avec un certificat HTTPS approuvé. En IIS, configurez l’authentification Windows et utilisez une identité de pool dédiée disposant des droits requis. En développement local, c’est l’identité Windows de l’utilisateur qui lance l’application qui est utilisée.
 
-L’interface vérifie l’authentification GLPI et un accès de lecture à `Computer`, puis l’accès MECM à `SMS_Site`. Elle n’importe ni ne synchronise encore les serveurs : cela nécessitera la définition et la validation du modèle d’inventaire et des règles de rapprochement GLPI/MECM.
+L’interface `/` propose « Nouvelle réforme » : saisissez un numéro de dossier et un hostname pour rechercher en parallèle dans GLPI (`Computer`), MECM (`SMS_R_System`), Active Directory et DNS. Les résultats restent présentés par source, et les divergences, doublons, sources non configurées et erreurs sont signalés. Active Directory fournit les attributs du compte ordinateur via LDAPS ; DNS fournit la résolution, les adresses IP, le nom canonique, les alias retournés par le résolveur et la chaîne CNAME du hostname recherché. Une fois l’aperçu vérifié, **Enregistrer la fiche brouillon** sauvegarde le dossier, le hostname, le créateur, la date et l’instantané complet des quatre sources dans `ReformRequests.EnrichmentSnapshotJson`. Une contrainte empêche de créer deux fiches avec le même dossier et le même hostname. L’identité de la fiche est actuellement un GUID ; la référence métier automatique et le workflow restent à concevoir. La page `/administration` teste les accès GLPI et MECM et indique si AD est configuré.
 
 ### SQL Server
 
@@ -68,37 +72,21 @@ $env:ConnectionStrings__ServerLifecycleManager = "Server=np:\\.\pipe\MICROSOFT##
 
 L’identité du processus qui exécute l’application (compte local en développement ou identité du pool IIS) doit être autorisée à se connecter à la base. WID n’est pas un remplacement général de SQL Server Express/Standard : son usage et son support sont associés aux fonctionnalités Windows qui l’installent. Avant d’y héberger la base de cette application, vérifiez que cet usage est autorisé et supporté pour votre environnement Windows ; ne réutilisez pas la base interne d’un autre rôle Windows.
 
-Si l’authentification SQL est nécessaire pour SQL Server classique, fournissez la chaîne de connexion complète par un gestionnaire de secrets ou l’environnement sécurisé du processus et ne la versionnez pas. À ce stade, le test vérifie la connexion et exécute `SELECT 1` ; il ne crée pas le schéma métier et aucun repository n’utilise cette connexion.
+Si l’authentification SQL est nécessaire pour SQL Server classique, fournissez la chaîne de connexion complète par un gestionnaire de secrets ou l’environnement sécurisé du processus et ne la versionnez pas. Le test vérifie la connexion avec `SELECT 1`. Dans l’onglet **Base de données**, un administrateur peut appliquer explicitement les migrations EF Core ; elles créent `SmtpGatewayConfigurations`, `AuditLogs` et `ReformRequests`. Le script SQL idempotent est fourni dans `database/Scripts/InitialAdministrationSchema.sql`. La table `ReformRequests` conserve un instantané JSON horodaté des données des quatre sources. Les autres tables métier du workflow (serveurs, validations et décommissionnement) restent à concevoir. Les migrations peuvent aussi être appliquées avec `dotnet ef database update` en configurant la chaîne de connexion dans l’environnement de la commande.
 
 ### Passerelle courriel SMTP
 
-La page d’administration permet aussi d’envoyer un courriel de test à une adresse choisie. Le service réutilisable `IEmailSender` est disponible pour les futurs avis du workflow. L’envoi exige STARTTLS ou TLS implicite ; aucune connexion SMTP en clair n’est utilisée.
+L’onglet **Courriel (SMTP)** de `/administration` permet aux administrateurs de configurer l’hôte, le port, l’expéditeur, le délai, TLS implicite ou STARTTLS, et l’authentification, puis de tester l’envoi à une adresse choisie. Le service `IEmailSender` utilise la configuration enregistrée. Aucune connexion SMTP en clair n’est utilisée.
 
-Configurez les paramètres non secrets dans `src/ServerLifecycleManager.Web/appsettings.json` ou dans la configuration de l’hôte :
+Configurez d’abord `ConnectionStrings:ServerLifecycleManager` de façon sécurisée, testez la connexion dans l’onglet **Base de données**, puis appliquez le schéma avec **Créer / mettre à jour les tables**. Renseignez ensuite les valeurs SMTP dans l’interface. Le mot de passe n’est jamais renvoyé au navigateur : il est chiffré par ASP.NET Core Data Protection avant stockage SQL. Un champ mot de passe vide conserve le secret déjà enregistré ; désactiver l’authentification supprime les identifiants sauvegardés. Les valeurs d’options `Email` dans `appsettings.json` ne servent que de configuration de secours si aucune ligne SMTP n’existe.
 
-- `Email:Host`, `Email:Port` (587 par défaut), `Email:UseSslOnConnect` (`false` pour STARTTLS, `true` pour TLS implicite).
-- `Email:SenderAddress`, `Email:SenderName` et `Email:TimeoutSeconds` (15 secondes par défaut).
-- Si la passerelle exige une authentification, définissez `Email:Username` et `Email:Password` ensemble. Fournissez le mot de passe par variable d’environnement `Email__Password` et l’identifiant par `Email__Username` ; ne placez aucun secret dans le dépôt.
-
-Exemple PowerShell pour la session en cours :
-
-```powershell
-$env:Email__Host = "smtp.exemple.intra"
-$env:Email__Port = "587"
-$env:Email__UseSslOnConnect = "false"
-$env:Email__SenderAddress = "srvref@exemple.intra"
-$env:Email__SenderName = "Server Lifecycle Manager"
-```
-
-Si l’authentification est requise, définissez également `Email__Username` et `Email__Password` à partir du gestionnaire de secrets de l’environnement (ne collez pas le mot de passe dans le terminal ou dans un script versionné).
-
-Sur IIS, définissez ces paramètres dans l’environnement sécurisé du processus/pool et redémarrez l’application après modification. Une passerelle par relais IP peut laisser les identifiants vides si elle est configurée pour autoriser l’identité ou le serveur de l’application.
+En production IIS, préservez les clés Data Protection entre redémarrages et déploiements, et protégez leur accès au même niveau que le secret SMTP. Pour plusieurs instances Web, configurez un dépôt partagé et un nom d’application identique pour les clés. Une passerelle par relais IP peut laisser les identifiants vides si elle autorise l’identité ou le serveur de l’application.
 
 ## État actuel et déploiement
 
-Le projet cible `net10.0` et utilise Blazor Web App en mode Interactive Server ainsi que MudBlazor. Le tableau de bord reste une interface initiale et n’est pas encore connecté à SQL Server. La page d’administration des intégrations est protégée par le groupe `SRVREF_ADMIN`.
+Le projet cible `net10.0` et utilise Blazor Web App en mode Interactive Server ainsi que MudBlazor. SQL Server/WID dispose d’un contexte EF Core et de migrations pour SMTP, l’audit et les fiches brouillon avec snapshots d’inventaire. L’administration est organisée par inventaire, base de données et courriel, et reste protégée par le groupe `SRVREF_ADMIN` hors Development.
 
-Le déploiement de production sur IIS, le modèle de données SQL Server, les migrations et le stockage des pièces jointes restent à finaliser. Ne pas exposer cette version de démarrage comme application intranet de production avant leur configuration et validation.
+Le modèle détaillé des serveurs, le workflow de validation, les autres données métier, le stockage des pièces jointes et le déploiement de production sur IIS restent à finaliser. Ne pas exposer cette version de démarrage comme application intranet de production avant leur configuration et validation.
 
 ## Technologies prévues
 
