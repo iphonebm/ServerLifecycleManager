@@ -61,13 +61,13 @@
 				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
 				@if (_sqlServerInfo is { IsConfigured: true })
 				{
-					<MudText Typo="Typo.body2" Class="mb-4">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode</MudText>
+					<MudText Typo="Typo.body2" Class="mb-4">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode — Mode : @_sqlServerInfo.ConnectionMode</MudText>
 				}
 				else
 				{
 					<MudText Typo="Typo.body2" Class="mb-4">Connexion non configurée ou invalide.</MudText>
 				}
-				<MudText Typo="Typo.body2" Class="mb-4">Le test vérifie l’ouverture d’une connexion chiffrée et exécute une requête sans modifier les données.</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">SQL Server réseau utilise TLS avec validation du certificat. WID local utilise son canal nommé et l’authentification Windows, sans TLS sur ce canal. Le test exécute uniquement une requête en lecture.</MudText>
 				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingSqlServer" OnClick="TestSqlServerAsync">
 					@(_testingSqlServer ? "Test en cours…" : "Tester SQL Server")
 				</MudButton>

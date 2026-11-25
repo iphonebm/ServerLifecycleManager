@@ -92,21 +92,27 @@ public sealed class IntegrationConnectionTester(
 		var connectionString = configuration.GetConnectionString(SqlServerConnectionStringName);
 		if (string.IsNullOrWhiteSpace(connectionString))
 		{
-			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, string.Empty);
+			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, string.Empty, string.Empty);
 		}
 
 		try
 		{
 			var builder = new SqlConnectionStringBuilder(connectionString);
+			var isWid = IsWidNamedPipe(builder.DataSource);
+			var isConfigured = !string.IsNullOrWhiteSpace(builder.DataSource)
+				&& !string.IsNullOrWhiteSpace(builder.InitialCatalog)
+				&& (!isWid || builder.IntegratedSecurity);
+
 			return new SqlServerConnectionInfo(
-				!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog),
+				isConfigured,
 				builder.DataSource,
 				builder.InitialCatalog,
-				builder.IntegratedSecurity ? "Windows" : "SQL Server");
+				builder.IntegratedSecurity ? "Windows" : "SQL Server",
+				isWid ? "WID local (canal nommé)" : "SQL Server (TLS)");
 		}
 		catch (ArgumentException)
 		{
-			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, "Configuration invalide");
+			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, "Configuration invalide", string.Empty);
 		}
 	}
 
@@ -118,6 +124,7 @@ public sealed class IntegrationConnectionTester(
 			return Failure("SQL Server", "La chaîne de connexion n’est pas configurée sur l’hôte.");
 		}
 
+		var isWid = false;
 		try
 		{
 			var builder = new SqlConnectionStringBuilder(connectionString);
@@ -126,7 +133,13 @@ public sealed class IntegrationConnectionTester(
 				return Failure("SQL Server", "Le serveur et le nom de la base doivent être configurés.");
 			}
 
-			builder.Encrypt = true;
+			isWid = IsWidNamedPipe(builder.DataSource);
+			if (isWid && !builder.IntegratedSecurity)
+			{
+				return Failure("Windows Internal Database", "WID requiert l’authentification Windows via son canal nommé local.");
+			}
+
+			builder.Encrypt = !isWid;
 			builder.TrustServerCertificate = false;
 			builder.ConnectTimeout = Math.Clamp(builder.ConnectTimeout, 1, 30);
 
@@ -139,13 +152,17 @@ public sealed class IntegrationConnectionTester(
 			var result = await command.ExecuteScalarAsync(cancellationToken);
 
 			return result is int value && value == 1
-				? Success("SQL Server", "Connexion chiffrée établie et requête de test exécutée.")
+				? Success("SQL Server", isWid
+					? "Connexion locale à WID par canal nommé avec authentification Windows vérifiée. Le canal local ne transporte pas de session TLS."
+					: "Connexion SQL Server chiffrée avec validation du certificat et requête de test exécutée.")
 				: Failure("SQL Server", "La connexion a répondu, mais la requête de test n’a pas retourné le résultat attendu.");
 		}
 		catch (SqlException exception)
 		{
 			logger.LogWarning("SQL Server connection test failed with SQL error {ErrorNumber}.", exception.Number);
-			return Failure("SQL Server", "Connexion refusée ou impossible. Vérifiez le serveur, la base, les droits et la chaîne de certificats TLS.");
+			return Failure("SQL Server", isWid
+				? "Connexion WID impossible. Vérifiez que WID est installé sur ce serveur et que l’identité de l’application a accès au canal nommé et à la base."
+				: "Connexion refusée ou impossible. Vérifiez le serveur, la base, les droits et la chaîne de certificats TLS.");
 		}
 		catch (ArgumentException)
 		{
@@ -181,6 +198,12 @@ public sealed class IntegrationConnectionTester(
 			return Failure("MECM", "Le délai de connexion à AdminService est dépassé.");
 		}
 	}
+
+	private static bool IsWidNamedPipe(string dataSource) =>
+		string.Equals(
+			dataSource.Trim(),
+			@"np:\\.\pipe\MICROSOFT##WID\tsql\query",
+			StringComparison.OrdinalIgnoreCase);
 
 	private static bool TryCreateHttpsUri(string baseUrl, string relativePath, out Uri uri)
 	{

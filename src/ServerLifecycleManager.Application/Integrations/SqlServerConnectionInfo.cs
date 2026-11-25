@@ -4,4 +4,5 @@ public sealed record SqlServerConnectionInfo(
 	bool IsConfigured,
 	string Server,
 	string Database,
-	string AuthenticationMode);
+	string AuthenticationMode,
+	string ConnectionMode);

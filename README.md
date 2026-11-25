@@ -52,15 +52,23 @@ L’interface vérifie l’authentification GLPI et un accès de lecture à `Com
 
 ### SQL Server
 
-La page d’administration affiche uniquement le serveur, la base et le mode d’authentification (jamais la chaîne complète) et propose un test en lecture seule. La connexion est lue depuis `ConnectionStrings:ServerLifecycleManager` ou la variable d’environnement `ConnectionStrings__ServerLifecycleManager`. L’application impose le chiffrement TLS et la validation du certificat SQL Server ; le certificat de l’autorité doit donc être approuvé par le serveur applicatif.
+La page d’administration affiche uniquement le serveur, la base et le mode d’authentification (jamais la chaîne complète) et propose un test en lecture seule. La connexion est lue depuis `ConnectionStrings:ServerLifecycleManager` ou la variable d’environnement `ConnectionStrings__ServerLifecycleManager`.
 
-Exemple de configuration par authentification Windows, à définir dans la configuration protégée de l’hôte :
+Pour un SQL Server réseau, l’application impose le chiffrement TLS et la validation du certificat ; l’autorité du certificat doit être approuvée par le serveur applicatif :
 
 ```powershell
 $env:ConnectionStrings__ServerLifecycleManager = "Server=sql01.exemple.intra;Database=ServerLifecycleManager;Integrated Security=True;Encrypt=True;TrustServerCertificate=False"
 ```
 
-Pour IIS, l’identité du pool d’applications doit avoir les droits SQL minimaux sur la base. Si l’authentification SQL est nécessaire, fournissez la chaîne de connexion complète par un gestionnaire de secrets ou l’environnement sécurisé du processus et ne la versionnez pas. À ce stade, le test vérifie la connexion et exécute `SELECT 1` ; il ne crée pas encore le schéma métier et aucun repository n’utilise cette connexion.
+Une instance locale **Windows Internal Database (WID)** est également reconnue par son canal nommé local. Elle exige l’authentification Windows, utilise le transport local du named pipe (pas TLS) et doit être installée sur le même serveur que l’application. Exemple pour PowerShell :
+
+```powershell
+$env:ConnectionStrings__ServerLifecycleManager = "Server=np:\\.\pipe\MICROSOFT##WID\tsql\query;Database=ServerLifecycleManager;Integrated Security=True;Encrypt=False"
+```
+
+L’identité du processus qui exécute l’application (compte local en développement ou identité du pool IIS) doit être autorisée à se connecter à la base. WID n’est pas un remplacement général de SQL Server Express/Standard : son usage et son support sont associés aux fonctionnalités Windows qui l’installent. Avant d’y héberger la base de cette application, vérifiez que cet usage est autorisé et supporté pour votre environnement Windows ; ne réutilisez pas la base interne d’un autre rôle Windows.
+
+Si l’authentification SQL est nécessaire pour SQL Server classique, fournissez la chaîne de connexion complète par un gestionnaire de secrets ou l’environnement sécurisé du processus et ne la versionnez pas. À ce stade, le test vérifie la connexion et exécute `SELECT 1` ; il ne crée pas le schéma métier et aucun repository n’utilise cette connexion.
 
 ### Passerelle courriel SMTP
 
