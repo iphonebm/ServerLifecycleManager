@@ -1,6 +1,8 @@
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using MudBlazor.Services;
+using ServerLifecycleManager.Application.Email;
 using ServerLifecycleManager.Application.Integrations;
+using ServerLifecycleManager.Infrastructure.Email;
 using ServerLifecycleManager.Infrastructure.Integrations;
 using ServerLifecycleManager.Web.Components;
 using ServerLifecycleManager.Web.Security;
@@ -14,6 +16,8 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.AdministratorsGroup)));
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.Configure<IntegrationOptions>(builder.Configuration.GetSection(IntegrationOptions.SectionName));
+builder.Services.Configure<EmailGatewayOptions>(builder.Configuration.GetSection(EmailGatewayOptions.SectionName));
+builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient("MECM", client => client.Timeout = TimeSpan.FromSeconds(15))

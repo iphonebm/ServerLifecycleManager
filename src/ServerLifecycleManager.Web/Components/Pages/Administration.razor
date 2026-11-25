@@ -2,11 +2,15 @@
 @attribute [Authorize(Policy = AuthorizationPolicies.Administrators)]
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.Extensions.Options
+@using ServerLifecycleManager.Application.Email
 @using ServerLifecycleManager.Application.Integrations
+@using ServerLifecycleManager.Infrastructure.Email
 @using ServerLifecycleManager.Infrastructure.Integrations
 @using ServerLifecycleManager.Web.Security
 @inject IIntegrationConnectionTester ConnectionTester
 @inject IOptions<IntegrationOptions> IntegrationOptions
+@inject IEmailSender EmailSender
+@inject IOptions<EmailGatewayOptions> EmailOptions
 
 <PageTitle>Administration des intégrations</PageTitle>
 
@@ -51,18 +55,39 @@
 				}
 			</MudPaper>
 		</MudItem>
+
+		<MudItem xs="12">
+			<MudPaper Class="pa-6" Elevation="1">
+				<MudText Typo="Typo.h6" GutterBottom="true">Passerelle courriel — SMTP</MudText>
+				<MudText Typo="Typo.body2" Class="mb-2">Serveur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.Host) ? "Non configuré" : EmailOptions.Value.Host) — Port : @EmailOptions.Value.Port</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">Expéditeur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.SenderAddress) ? "Non configuré" : EmailOptions.Value.SenderAddress) — Sécurité : @(EmailOptions.Value.UseSslOnConnect ? "TLS implicite" : "STARTTLS obligatoire")</MudText>
+				<MudTextField T="string" @bind-Value="_testRecipient" Label="Adresse destinataire du test" InputType="InputType.Email" Required="true" Immediate="true" Class="mb-3" />
+				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_sendingTestEmail || string.IsNullOrWhiteSpace(_testRecipient)" OnClick="SendTestEmailAsync">
+					@(_sendingTestEmail ? "Envoi en cours…" : "Envoyer un courriel de test")
+				</MudButton>
+				@if (_emailResult is not null)
+				{
+					<MudAlert Severity="@(_emailResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+						@_emailResult.Message
+					</MudAlert>
+				}
+			</MudPaper>
+		</MudItem>
 	</MudGrid>
 
 	<MudText Typo="Typo.caption" Class="d-block mt-4">
-		Pour modifier les paramètres, utilisez la configuration sécurisée de l’hôte. Ne stockez pas de secrets dans appsettings.json ni dans le dépôt.
+		Les paramètres de passerelle sont fournis par la configuration sécurisée de l’hôte. Aucun secret n’est affiché ni stocké par l’interface.
 	</MudText>
 </MudContainer>
 
 @code {
 	private bool _testingGlpi;
 	private bool _testingMecm;
+	private bool _sendingTestEmail;
+	private string _testRecipient = string.Empty;
 	private IntegrationConnectionStatus? _glpiResult;
 	private IntegrationConnectionStatus? _mecmResult;
+	private EmailDeliveryResult? _emailResult;
 
 	private async Task TestGlpiAsync()
 	{
@@ -87,6 +112,22 @@
 		finally
 		{
 			_testingMecm = false;
+		}
+	}
+
+	private async Task SendTestEmailAsync()
+	{
+		_sendingTestEmail = true;
+		try
+		{
+			_emailResult = await EmailSender.SendAsync(
+				_testRecipient,
+				"Test de la passerelle courriel — Server Lifecycle Manager",
+				$"Ce message confirme le fonctionnement de la passerelle courriel configurée.\n\nEnvoyé le {DateTimeOffset.Now:dd/MM/yyyy HH:mm:ss zzz}.");
+		}
+		finally
+		{
+			_sendingTestEmail = false;
 		}
 	}
 }

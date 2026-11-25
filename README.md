@@ -50,6 +50,30 @@ Pour MECM, le connecteur utilise l’authentification Windows intégrée de l’
 
 L’interface vérifie l’authentification GLPI et un accès de lecture à `Computer`, puis l’accès MECM à `SMS_Site`. Elle n’importe ni ne synchronise encore les serveurs : cela nécessitera la définition et la validation du modèle d’inventaire et des règles de rapprochement GLPI/MECM.
 
+### Passerelle courriel SMTP
+
+La page d’administration permet aussi d’envoyer un courriel de test à une adresse choisie. Le service réutilisable `IEmailSender` est disponible pour les futurs avis du workflow. L’envoi exige STARTTLS ou TLS implicite ; aucune connexion SMTP en clair n’est utilisée.
+
+Configurez les paramètres non secrets dans `src/ServerLifecycleManager.Web/appsettings.json` ou dans la configuration de l’hôte :
+
+- `Email:Host`, `Email:Port` (587 par défaut), `Email:UseSslOnConnect` (`false` pour STARTTLS, `true` pour TLS implicite).
+- `Email:SenderAddress`, `Email:SenderName` et `Email:TimeoutSeconds` (15 secondes par défaut).
+- Si la passerelle exige une authentification, définissez `Email:Username` et `Email:Password` ensemble. Fournissez le mot de passe par variable d’environnement `Email__Password` et l’identifiant par `Email__Username` ; ne placez aucun secret dans le dépôt.
+
+Exemple PowerShell pour la session en cours :
+
+```powershell
+$env:Email__Host = "smtp.exemple.intra"
+$env:Email__Port = "587"
+$env:Email__UseSslOnConnect = "false"
+$env:Email__SenderAddress = "srvref@exemple.intra"
+$env:Email__SenderName = "Server Lifecycle Manager"
+```
+
+Si l’authentification est requise, définissez également `Email__Username` et `Email__Password` à partir du gestionnaire de secrets de l’environnement (ne collez pas le mot de passe dans le terminal ou dans un script versionné).
+
+Sur IIS, définissez ces paramètres dans l’environnement sécurisé du processus/pool et redémarrez l’application après modification. Une passerelle par relais IP peut laisser les identifiants vides si elle est configurée pour autoriser l’identité ou le serveur de l’application.
+
 ## État actuel et déploiement
 
 Le projet cible `net10.0` et utilise Blazor Web App en mode Interactive Server ainsi que MudBlazor. Le tableau de bord reste une interface initiale et n’est pas encore connecté à SQL Server. La page d’administration des intégrations est protégée par le groupe `SRVREF_ADMIN`.
