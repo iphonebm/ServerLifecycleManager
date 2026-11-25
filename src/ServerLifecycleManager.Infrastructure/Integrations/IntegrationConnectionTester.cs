@@ -1,5 +1,9 @@
+using System.Data;
 using System.Net;
 using System.Net.Http.Headers;
+using Microsoft.Data.SqlClient;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -10,9 +14,12 @@ namespace ServerLifecycleManager.Infrastructure.Integrations;
 
 public sealed class IntegrationConnectionTester(
 	IHttpClientFactory httpClientFactory,
-	IOptions<IntegrationOptions> options) : IIntegrationConnectionTester
+	IOptions<IntegrationOptions> options,
+	IConfiguration configuration,
+	ILogger<IntegrationConnectionTester> logger) : IIntegrationConnectionTester
 {
 	private readonly IntegrationOptions _options = options.Value;
+	private const string SqlServerConnectionStringName = "ServerLifecycleManager";
 
 	public async Task<IntegrationConnectionStatus> TestGlpiAsync(CancellationToken cancellationToken = default)
 	{
@@ -77,6 +84,76 @@ public sealed class IntegrationConnectionTester(
 		catch (JsonException)
 		{
 			return Failure("GLPI", "La réponse OAuth2 de GLPI est invalide.");
+		}
+	}
+
+	public SqlServerConnectionInfo GetSqlServerConnectionInfo()
+	{
+		var connectionString = configuration.GetConnectionString(SqlServerConnectionStringName);
+		if (string.IsNullOrWhiteSpace(connectionString))
+		{
+			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, string.Empty);
+		}
+
+		try
+		{
+			var builder = new SqlConnectionStringBuilder(connectionString);
+			return new SqlServerConnectionInfo(
+				!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog),
+				builder.DataSource,
+				builder.InitialCatalog,
+				builder.IntegratedSecurity ? "Windows" : "SQL Server");
+		}
+		catch (ArgumentException)
+		{
+			return new SqlServerConnectionInfo(false, string.Empty, string.Empty, "Configuration invalide");
+		}
+	}
+
+	public async Task<IntegrationConnectionStatus> TestSqlServerAsync(CancellationToken cancellationToken = default)
+	{
+		var connectionString = configuration.GetConnectionString(SqlServerConnectionStringName);
+		if (string.IsNullOrWhiteSpace(connectionString))
+		{
+			return Failure("SQL Server", "La chaîne de connexion n’est pas configurée sur l’hôte.");
+		}
+
+		try
+		{
+			var builder = new SqlConnectionStringBuilder(connectionString);
+			if (string.IsNullOrWhiteSpace(builder.DataSource) || string.IsNullOrWhiteSpace(builder.InitialCatalog))
+			{
+				return Failure("SQL Server", "Le serveur et le nom de la base doivent être configurés.");
+			}
+
+			builder.Encrypt = true;
+			builder.TrustServerCertificate = false;
+			builder.ConnectTimeout = Math.Clamp(builder.ConnectTimeout, 1, 30);
+
+			await using var connection = new SqlConnection(builder.ConnectionString);
+			await connection.OpenAsync(cancellationToken);
+			await using var command = connection.CreateCommand();
+			command.CommandText = "SELECT 1";
+			command.CommandType = CommandType.Text;
+			command.CommandTimeout = 10;
+			var result = await command.ExecuteScalarAsync(cancellationToken);
+
+			return result is int value && value == 1
+				? Success("SQL Server", "Connexion chiffrée établie et requête de test exécutée.")
+				: Failure("SQL Server", "La connexion a répondu, mais la requête de test n’a pas retourné le résultat attendu.");
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("SQL Server connection test failed with SQL error {ErrorNumber}.", exception.Number);
+			return Failure("SQL Server", "Connexion refusée ou impossible. Vérifiez le serveur, la base, les droits et la chaîne de certificats TLS.");
+		}
+		catch (ArgumentException)
+		{
+			return Failure("SQL Server", "La chaîne de connexion SQL Server est invalide.");
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+			return Failure("SQL Server", "Le délai de connexion à SQL Server est dépassé.");
 		}
 	}
 

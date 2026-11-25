@@ -58,6 +58,30 @@
 
 		<MudItem xs="12">
 			<MudPaper Class="pa-6" Elevation="1">
+				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
+				@if (_sqlServerInfo is { IsConfigured: true })
+				{
+					<MudText Typo="Typo.body2" Class="mb-4">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode</MudText>
+				}
+				else
+				{
+					<MudText Typo="Typo.body2" Class="mb-4">Connexion non configurée ou invalide.</MudText>
+				}
+				<MudText Typo="Typo.body2" Class="mb-4">Le test vérifie l’ouverture d’une connexion chiffrée et exécute une requête sans modifier les données.</MudText>
+				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingSqlServer" OnClick="TestSqlServerAsync">
+					@(_testingSqlServer ? "Test en cours…" : "Tester SQL Server")
+				</MudButton>
+				@if (_sqlServerResult is not null)
+				{
+					<MudAlert Severity="@(_sqlServerResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+						@_sqlServerResult.Message — @_sqlServerResult.CheckedAt.ToLocalTime().ToString("g")
+					</MudAlert>
+				}
+			</MudPaper>
+		</MudItem>
+
+		<MudItem xs="12">
+			<MudPaper Class="pa-6" Elevation="1">
 				<MudText Typo="Typo.h6" GutterBottom="true">Passerelle courriel — SMTP</MudText>
 				<MudText Typo="Typo.body2" Class="mb-2">Serveur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.Host) ? "Non configuré" : EmailOptions.Value.Host) — Port : @EmailOptions.Value.Port</MudText>
 				<MudText Typo="Typo.body2" Class="mb-4">Expéditeur : @(string.IsNullOrWhiteSpace(EmailOptions.Value.SenderAddress) ? "Non configuré" : EmailOptions.Value.SenderAddress) — Sécurité : @(EmailOptions.Value.UseSslOnConnect ? "TLS implicite" : "STARTTLS obligatoire")</MudText>
@@ -83,11 +107,19 @@
 @code {
 	private bool _testingGlpi;
 	private bool _testingMecm;
+	private bool _testingSqlServer;
 	private bool _sendingTestEmail;
 	private string _testRecipient = string.Empty;
 	private IntegrationConnectionStatus? _glpiResult;
 	private IntegrationConnectionStatus? _mecmResult;
+	private IntegrationConnectionStatus? _sqlServerResult;
+	private SqlServerConnectionInfo? _sqlServerInfo;
 	private EmailDeliveryResult? _emailResult;
+
+	protected override void OnInitialized()
+	{
+		_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
+	}
 
 	private async Task TestGlpiAsync()
 	{
@@ -112,6 +144,19 @@
 		finally
 		{
 			_testingMecm = false;
+		}
+	}
+
+	private async Task TestSqlServerAsync()
+	{
+		_testingSqlServer = true;
+		try
+		{
+			_sqlServerResult = await ConnectionTester.TestSqlServerAsync();
+		}
+		finally
+		{
+			_testingSqlServer = false;
 		}
 	}
 

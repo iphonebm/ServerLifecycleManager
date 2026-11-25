@@ -9,7 +9,7 @@ Application intranet de gestion des demandes de réforme de serveurs.
 - Visual Studio 2026 avec la charge de travail ASP.NET et développement Web, ou un terminal PowerShell.
 - Accès Internet ou à une source NuGet configurée pour restaurer les packages.
 
-SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local. L’authentification Windows est configurée pour protéger l’administration ; l’accès à `/administration` requiert une session Windows et l’appartenance au groupe `SRVREF_ADMIN`. Les intégrations SQL Server et l’hébergement IIS en production restent à configurer.
+SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local. L’authentification Windows est configurée pour protéger l’administration ; l’accès à `/administration` requiert une session Windows et l’appartenance au groupe `SRVREF_ADMIN`. La connexion SQL Server peut être configurée et testée depuis l’administration ; le modèle de données et les migrations restent à créer.
 
 ## Installation et lancement en local
 
@@ -50,6 +50,18 @@ Pour MECM, le connecteur utilise l’authentification Windows intégrée de l’
 
 L’interface vérifie l’authentification GLPI et un accès de lecture à `Computer`, puis l’accès MECM à `SMS_Site`. Elle n’importe ni ne synchronise encore les serveurs : cela nécessitera la définition et la validation du modèle d’inventaire et des règles de rapprochement GLPI/MECM.
 
+### SQL Server
+
+La page d’administration affiche uniquement le serveur, la base et le mode d’authentification (jamais la chaîne complète) et propose un test en lecture seule. La connexion est lue depuis `ConnectionStrings:ServerLifecycleManager` ou la variable d’environnement `ConnectionStrings__ServerLifecycleManager`. L’application impose le chiffrement TLS et la validation du certificat SQL Server ; le certificat de l’autorité doit donc être approuvé par le serveur applicatif.
+
+Exemple de configuration par authentification Windows, à définir dans la configuration protégée de l’hôte :
+
+```powershell
+$env:ConnectionStrings__ServerLifecycleManager = "Server=sql01.exemple.intra;Database=ServerLifecycleManager;Integrated Security=True;Encrypt=True;TrustServerCertificate=False"
+```
+
+Pour IIS, l’identité du pool d’applications doit avoir les droits SQL minimaux sur la base. Si l’authentification SQL est nécessaire, fournissez la chaîne de connexion complète par un gestionnaire de secrets ou l’environnement sécurisé du processus et ne la versionnez pas. À ce stade, le test vérifie la connexion et exécute `SELECT 1` ; il ne crée pas encore le schéma métier et aucun repository n’utilise cette connexion.
+
 ### Passerelle courriel SMTP
 
 La page d’administration permet aussi d’envoyer un courriel de test à une adresse choisie. Le service réutilisable `IEmailSender` est disponible pour les futurs avis du workflow. L’envoi exige STARTTLS ou TLS implicite ; aucune connexion SMTP en clair n’est utilisée.
@@ -78,7 +90,7 @@ Sur IIS, définissez ces paramètres dans l’environnement sécurisé du proces
 
 Le projet cible `net10.0` et utilise Blazor Web App en mode Interactive Server ainsi que MudBlazor. Le tableau de bord reste une interface initiale et n’est pas encore connecté à SQL Server. La page d’administration des intégrations est protégée par le groupe `SRVREF_ADMIN`.
 
-Le déploiement de production sur IIS, la configuration SQL Server et le stockage des pièces jointes restent à finaliser. Ne pas exposer cette version de démarrage comme application intranet de production avant leur configuration et validation.
+Le déploiement de production sur IIS, le modèle de données SQL Server, les migrations et le stockage des pièces jointes restent à finaliser. Ne pas exposer cette version de démarrage comme application intranet de production avant leur configuration et validation.
 
 ## Technologies prévues
 
