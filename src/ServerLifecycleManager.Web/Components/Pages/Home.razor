@@ -1,13 +1,71 @@
 ﻿@page "/"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
 
-<PageTitle>Tableau de bord</PageTitle>
+<PageTitle>Tableau de bord — Gestion des réformes</PageTitle>
 
-<MudContainer MaxWidth="MaxWidth.Large" Class="pa-0">
-    <MudText Typo="Typo.h4" GutterBottom="true">Tableau de bord</MudText>
-    <MudPaper Class="pa-6" Elevation="1">
-        <MudText Typo="Typo.h6" GutterBottom="true">Bienvenue dans Server Lifecycle Manager</MudText>
-        <MudText Typo="Typo.body1">
-            Le socle de l’application est en place. Les données d’inventaire et les demandes ne sont pas encore connectées.
-        </MudText>
-    </MudPaper>
-</MudContainer>
+<div class="dashboard-page">
+    <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pa-0">
+        <div class="dashboard-heading">
+            <MudText Typo="Typo.subtitle2">TABLEAU DE BORD — GESTION DES RÉFORMES</MudText>
+            <AuthorizeView>
+                <Authorized Context="authState">
+                    <MudText Typo="Typo.caption">@authState.User.Identity?.Name</MudText>
+                </Authorized>
+            </AuthorizeView>
+        </div>
+
+        <MudGrid Spacing="1">
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="dashboard-card dashboard-card-total" Elevation="0">
+                    <MudText Typo="Typo.body2">Total demandes</MudText>
+                    <MudText Typo="Typo.h4">—</MudText>
+                    <MudText Typo="Typo.caption">En attente des données</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="dashboard-card dashboard-card-pending" Elevation="0">
+                    <MudText Typo="Typo.body2">En attente</MudText>
+                    <MudText Typo="Typo.h4">—</MudText>
+                    <MudText Typo="Typo.caption">En attente des données</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="dashboard-card dashboard-card-progress" Elevation="0">
+                    <MudText Typo="Typo.body2">En cours</MudText>
+                    <MudText Typo="Typo.h4">—</MudText>
+                    <MudText Typo="Typo.caption">En attente des données</MudText>
+                </MudPaper>
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudPaper Class="dashboard-card dashboard-card-closed" Elevation="0">
+                    <MudText Typo="Typo.body2">Clôturées</MudText>
+                    <MudText Typo="Typo.h4">—</MudText>
+                    <MudText Typo="Typo.caption">En attente des données</MudText>
+                </MudPaper>
+            </MudItem>
+        </MudGrid>
+
+        <section class="dashboard-requests" aria-labelledby="recent-requests-title">
+            <MudText Typo="Typo.h6" id="recent-requests-title">Dernières demandes</MudText>
+            <div class="dashboard-table-wrapper">
+                <table class="dashboard-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Référence</th>
+                            <th scope="col">Serveur</th>
+                            <th scope="col">Statut</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td colspan="3" class="dashboard-empty-state">
+                                Les demandes apparaîtront ici lorsque l’inventaire et le workflow seront connectés.
+                            </td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </MudContainer>
+</div>

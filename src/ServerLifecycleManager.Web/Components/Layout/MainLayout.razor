@@ -1,6 +1,7 @@
 ﻿@inherits LayoutComponentBase
+@inject IJSRuntime JS
 
-<MudThemeProvider />
+<MudThemeProvider @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
 <MudDialogProvider />
 <MudSnackbarProvider />
@@ -9,6 +10,12 @@
     <MudAppBar Elevation="1">
         <MudButton Color="Color.Inherit" OnClick="ToggleDrawer" Class="mr-3">Menu</MudButton>
         <MudText Typo="Typo.h6">Gestion du cycle de vie des serveurs</MudText>
+        <MudSpacer />
+        <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
+                       Color="Color.Inherit"
+                       aria-label="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
+                       Title="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
+                       OnClick="ToggleThemeAsync" />
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive">
         <MudDrawerHeader>
@@ -29,6 +36,33 @@
 
 @code {
     private bool _drawerOpen = true;
+    private bool _isDarkMode = true;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        var preference = await JS.InvokeAsync<string?>("serverLifecycleTheme.getPreference");
+        if (preference is "dark" or "light")
+        {
+            _isDarkMode = preference == "dark";
+            await JS.InvokeVoidAsync("serverLifecycleTheme.setPreference", _isDarkMode);
+            StateHasChanged();
+        }
+        else
+        {
+            await JS.InvokeVoidAsync("serverLifecycleTheme.setPreference", _isDarkMode);
+        }
+    }
+
+    private async Task ToggleThemeAsync()
+    {
+        _isDarkMode = !_isDarkMode;
+        await JS.InvokeVoidAsync("serverLifecycleTheme.setPreference", _isDarkMode);
+    }
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
 }

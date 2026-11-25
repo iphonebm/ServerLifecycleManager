@@ -2,6 +2,119 @@ html, body {
     font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif;
 }
 
+.dashboard-page {
+    --dashboard-background: #000;
+    --dashboard-foreground: #e5e7eb;
+    --dashboard-muted: #9ca3af;
+    --dashboard-border: #171717;
+    min-height: calc(100vh - 64px);
+    margin: -24px;
+    padding: 8px 6px 32px;
+    background: var(--dashboard-background);
+    color: var(--dashboard-foreground);
+}
+
+[data-theme="light"] .dashboard-page {
+    --dashboard-background: #f5f7fb;
+    --dashboard-foreground: #172033;
+    --dashboard-muted: #64748b;
+    --dashboard-border: #dce2ea;
+}
+
+.dashboard-page .mud-typography {
+    color: inherit;
+}
+
+.dashboard-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 23px;
+    margin-bottom: 8px;
+    color: var(--dashboard-foreground);
+}
+
+.dashboard-card {
+    min-height: 80px;
+    padding: 12px;
+    border-radius: 9px;
+    color: #e5e7eb !important;
+}
+
+.dashboard-card .mud-typography + .mud-typography {
+    margin-top: 6px;
+}
+
+.dashboard-card .mud-typography:last-child {
+    color: var(--dashboard-muted);
+}
+
+.dashboard-card-total,
+.dashboard-card-progress {
+    background: #06101e !important;
+}
+
+.dashboard-card-pending {
+    background: #191303 !important;
+}
+
+.dashboard-card-closed {
+    background: #03170d !important;
+}
+
+[data-theme="light"] .dashboard-card {
+    color: #172033 !important;
+}
+
+[data-theme="light"] .dashboard-card-total,
+[data-theme="light"] .dashboard-card-progress {
+    background: #e8f0fb !important;
+}
+
+[data-theme="light"] .dashboard-card-pending {
+    background: #fff4d6 !important;
+    color: #172033 !important;
+}
+
+[data-theme="light"] .dashboard-card-closed {
+    background: #e2f5e9 !important;
+    color: #172033 !important;
+}
+
+.dashboard-requests {
+    margin-top: 12px;
+}
+
+.dashboard-requests h6 {
+    margin-bottom: 12px;
+}
+
+.dashboard-table-wrapper {
+    overflow-x: auto;
+}
+
+.dashboard-table {
+    width: 100%;
+    border-collapse: collapse;
+    color: var(--dashboard-foreground);
+    text-align: left;
+}
+
+.dashboard-table th,
+.dashboard-table td {
+    padding: 9px 0;
+    border-bottom: 1px solid var(--dashboard-border);
+}
+
+.dashboard-table th {
+    font-weight: 600;
+}
+
+.dashboard-empty-state {
+    color: var(--dashboard-muted);
+}
+
 a, .btn-link {
     color: #006bb7;
 }
