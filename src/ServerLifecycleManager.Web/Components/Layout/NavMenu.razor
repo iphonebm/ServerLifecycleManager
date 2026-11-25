@@ -1,4 +1,11 @@
 ﻿<MudNavMenu>
     <MudNavLink Href="/" Match="NavLinkMatch.All">Tableau de bord</MudNavLink>
+    <AuthorizeView Policy="@AuthorizationPolicies.Administrators">
+        <Authorized>
+            <MudNavLink Href="/administration">Administration des intégrations</MudNavLink>
+        </Authorized>
+    </AuthorizeView>
 </MudNavMenu>
+
+@using ServerLifecycleManager.Web.Security
 

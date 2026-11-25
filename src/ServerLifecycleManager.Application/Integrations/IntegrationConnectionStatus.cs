@@ -1,0 +1,14 @@
+namespace ServerLifecycleManager.Application.Integrations;
+
+public sealed record IntegrationConnectionStatus(
+	string SystemName,
+	bool IsSuccess,
+	string Message,
+	DateTimeOffset CheckedAt);
+
+public interface IIntegrationConnectionTester
+{
+	Task<IntegrationConnectionStatus> TestGlpiAsync(CancellationToken cancellationToken = default);
+
+	Task<IntegrationConnectionStatus> TestMecmAsync(CancellationToken cancellationToken = default);
+}

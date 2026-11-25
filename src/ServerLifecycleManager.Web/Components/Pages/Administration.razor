@@ -1,0 +1,92 @@
+@page "/administration"
+@attribute [Authorize(Policy = AuthorizationPolicies.Administrators)]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.Extensions.Options
+@using ServerLifecycleManager.Application.Integrations
+@using ServerLifecycleManager.Infrastructure.Integrations
+@using ServerLifecycleManager.Web.Security
+@inject IIntegrationConnectionTester ConnectionTester
+@inject IOptions<IntegrationOptions> IntegrationOptions
+
+<PageTitle>Administration des intégrations</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Large" Class="pa-0">
+	<MudText Typo="Typo.h4" GutterBottom="true">Administration des intégrations</MudText>
+	<MudAlert Severity="Severity.Info" Class="mb-4">
+		Cette page vérifie les connexions en lecture seule. Les identifiants ne sont jamais affichés ni enregistrés par l’interface.
+		Les serveurs ne sont pas encore importés dans une base de données.
+	</MudAlert>
+
+	<MudGrid>
+		<MudItem xs="12" md="6">
+			<MudPaper Class="pa-6" Elevation="1">
+				<MudText Typo="Typo.h6" GutterBottom="true">GLPI — API REST OAuth2</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">URL configurée : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Glpi.BaseUrl) ? "Non configurée" : IntegrationOptions.Value.Glpi.BaseUrl)</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">Le test valide l’authentification et l’accès en lecture à l’inventaire des ordinateurs.</MudText>
+				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingGlpi" OnClick="TestGlpiAsync">
+					@(_testingGlpi ? "Test en cours…" : "Tester GLPI")
+				</MudButton>
+				@if (_glpiResult is not null)
+				{
+					<MudAlert Severity="@(_glpiResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+						@_glpiResult.Message — @_glpiResult.CheckedAt.ToLocalTime().ToString("g")
+					</MudAlert>
+				}
+			</MudPaper>
+		</MudItem>
+
+		<MudItem xs="12" md="6">
+			<MudPaper Class="pa-6" Elevation="1">
+				<MudText Typo="Typo.h6" GutterBottom="true">MECM — AdminService</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">URL configurée : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Mecm.AdminServiceUrl) ? "Non configurée" : IntegrationOptions.Value.Mecm.AdminServiceUrl)</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">Le test utilise l’identité Windows du processus et vérifie l’accès en lecture à SMS_Site.</MudText>
+				<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">
+					@(_testingMecm ? "Test en cours…" : "Tester MECM")
+				</MudButton>
+				@if (_mecmResult is not null)
+				{
+					<MudAlert Severity="@(_mecmResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
+						@_mecmResult.Message — @_mecmResult.CheckedAt.ToLocalTime().ToString("g")
+					</MudAlert>
+				}
+			</MudPaper>
+		</MudItem>
+	</MudGrid>
+
+	<MudText Typo="Typo.caption" Class="d-block mt-4">
+		Pour modifier les paramètres, utilisez la configuration sécurisée de l’hôte. Ne stockez pas de secrets dans appsettings.json ni dans le dépôt.
+	</MudText>
+</MudContainer>
+
+@code {
+	private bool _testingGlpi;
+	private bool _testingMecm;
+	private IntegrationConnectionStatus? _glpiResult;
+	private IntegrationConnectionStatus? _mecmResult;
+
+	private async Task TestGlpiAsync()
+	{
+		_testingGlpi = true;
+		try
+		{
+			_glpiResult = await ConnectionTester.TestGlpiAsync();
+		}
+		finally
+		{
+			_testingGlpi = false;
+		}
+	}
+
+	private async Task TestMecmAsync()
+	{
+		_testingMecm = true;
+		try
+		{
+			_mecmResult = await ConnectionTester.TestMecmAsync();
+		}
+		finally
+		{
+			_testingMecm = false;
+		}
+	}
+}

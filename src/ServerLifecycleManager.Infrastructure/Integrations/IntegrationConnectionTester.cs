@@ -1,0 +1,142 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Microsoft.Extensions.Options;
+using ServerLifecycleManager.Application.Integrations;
+
+namespace ServerLifecycleManager.Infrastructure.Integrations;
+
+public sealed class IntegrationConnectionTester(
+	IHttpClientFactory httpClientFactory,
+	IOptions<IntegrationOptions> options) : IIntegrationConnectionTester
+{
+	private readonly IntegrationOptions _options = options.Value;
+
+	public async Task<IntegrationConnectionStatus> TestGlpiAsync(CancellationToken cancellationToken = default)
+	{
+		var glpi = _options.Glpi;
+		if (!TryCreateHttpsUri(glpi.BaseUrl, "api.php/token", out var tokenUri)
+			|| !TryCreateHttpsUri(glpi.BaseUrl, "api.php/v2/Computer?limit=1", out var computerUri))
+		{
+			return Failure("GLPI", "L’URL de base est absente ou invalide. Une URL HTTPS est requise.");
+		}
+
+		if (string.IsNullOrWhiteSpace(glpi.ClientId)
+			|| string.IsNullOrWhiteSpace(glpi.ClientSecret)
+			|| string.IsNullOrWhiteSpace(glpi.Username)
+			|| string.IsNullOrWhiteSpace(glpi.Password))
+		{
+			return Failure("GLPI", "La configuration OAuth2 est incomplète. Vérifiez les paramètres de l’hôte.");
+		}
+
+		try
+		{
+			var client = httpClientFactory.CreateClient("GLPI");
+			using var tokenRequest = new HttpRequestMessage(HttpMethod.Post, tokenUri)
+			{
+				Content = new FormUrlEncodedContent(new Dictionary<string, string>
+				{
+					["grant_type"] = "password",
+					["client_id"] = glpi.ClientId,
+					["client_secret"] = glpi.ClientSecret,
+					["username"] = glpi.Username,
+					["password"] = glpi.Password,
+					["scope"] = "api"
+				})
+			};
+
+			using var tokenResponse = await client.SendAsync(tokenRequest, cancellationToken);
+			if (!tokenResponse.IsSuccessStatusCode)
+			{
+				return Failure("GLPI", DescribeHttpFailure("GLPI", tokenResponse.StatusCode));
+			}
+
+			var token = await tokenResponse.Content.ReadFromJsonAsync<GlpiTokenResponse>(cancellationToken);
+			if (string.IsNullOrWhiteSpace(token?.AccessToken))
+			{
+				return Failure("GLPI", "GLPI n’a pas retourné de jeton OAuth2 valide.");
+			}
+
+			using var inventoryRequest = new HttpRequestMessage(HttpMethod.Get, computerUri);
+			inventoryRequest.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token.AccessToken);
+			using var inventoryResponse = await client.SendAsync(inventoryRequest, cancellationToken);
+			return inventoryResponse.IsSuccessStatusCode
+				? Success("GLPI", "Connexion OAuth2 et accès en lecture à l’inventaire vérifiés.")
+				: Failure("GLPI", DescribeHttpFailure("GLPI", inventoryResponse.StatusCode));
+		}
+		catch (HttpRequestException)
+		{
+			return Failure("GLPI", "Connexion impossible. Vérifiez le réseau, le certificat TLS et l’URL GLPI.");
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+			return Failure("GLPI", "Le délai de connexion à GLPI est dépassé.");
+		}
+		catch (JsonException)
+		{
+			return Failure("GLPI", "La réponse OAuth2 de GLPI est invalide.");
+		}
+	}
+
+	public async Task<IntegrationConnectionStatus> TestMecmAsync(CancellationToken cancellationToken = default)
+	{
+		if (!TryCreateHttpsUri(_options.Mecm.AdminServiceUrl, "wmi/SMS_Site?$top=1", out var siteUri))
+		{
+			return Failure("MECM", "L’URL AdminService est absente ou invalide. Une URL HTTPS est requise.");
+		}
+
+		try
+		{
+			using var request = new HttpRequestMessage(HttpMethod.Get, siteUri);
+			using var response = await httpClientFactory.CreateClient("MECM").SendAsync(request, cancellationToken);
+			return response.IsSuccessStatusCode
+				? Success("MECM", "Connexion à AdminService et accès en lecture à SMS_Site vérifiés.")
+				: Failure("MECM", DescribeHttpFailure("MECM", response.StatusCode));
+		}
+		catch (HttpRequestException)
+		{
+			return Failure("MECM", "Connexion impossible. Vérifiez le réseau, le certificat TLS et l’URL AdminService.");
+		}
+		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+		{
+			return Failure("MECM", "Le délai de connexion à AdminService est dépassé.");
+		}
+	}
+
+	private static bool TryCreateHttpsUri(string baseUrl, string relativePath, out Uri uri)
+	{
+		uri = new Uri("https://localhost/");
+		if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri)
+			|| baseUri.Scheme != Uri.UriSchemeHttps
+			|| !string.IsNullOrEmpty(baseUri.UserInfo)
+			|| !string.IsNullOrEmpty(baseUri.Query)
+			|| !string.IsNullOrEmpty(baseUri.Fragment))
+		{
+			return false;
+		}
+
+		uri = new Uri(baseUri.AbsoluteUri.TrimEnd('/') + "/" + relativePath, UriKind.Absolute);
+		return true;
+	}
+
+	private static IntegrationConnectionStatus Success(string systemName, string message) =>
+		new(systemName, true, message, DateTimeOffset.UtcNow);
+
+	private static IntegrationConnectionStatus Failure(string systemName, string message) =>
+		new(systemName, false, message, DateTimeOffset.UtcNow);
+
+	private static string DescribeHttpFailure(string systemName, HttpStatusCode statusCode) => statusCode switch
+	{
+		HttpStatusCode.Unauthorized => $"{systemName} a refusé l’authentification (HTTP 401).",
+		HttpStatusCode.Forbidden => $"Le compte configuré n’a pas les droits de lecture requis ({systemName}, HTTP 403).",
+		_ => $"{systemName} a répondu avec le code HTTP {(int)statusCode}."
+	};
+
+	private sealed class GlpiTokenResponse
+	{
+		[JsonPropertyName("access_token")]
+		public string? AccessToken { get; init; }
+	}
+}

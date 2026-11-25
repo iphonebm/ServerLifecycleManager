@@ -1,8 +1,28 @@
+using Microsoft.AspNetCore.Authentication.Negotiate;
 using MudBlazor.Services;
+using ServerLifecycleManager.Application.Integrations;
+using ServerLifecycleManager.Infrastructure.Integrations;
 using ServerLifecycleManager.Web.Components;
+using ServerLifecycleManager.Web.Security;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
+    .AddNegotiate();
+builder.Services.AddAuthorization(options =>
+    options.AddPolicy(AuthorizationPolicies.Administrators, policy =>
+        policy.RequireAuthenticatedUser().RequireRole(AuthorizationPolicies.AdministratorsGroup)));
+builder.Services.AddCascadingAuthenticationState();
+builder.Services.Configure<IntegrationOptions>(builder.Configuration.GetSection(IntegrationOptions.SectionName));
+builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("MECM", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
+    {
+        UseDefaultCredentials = true,
+        AllowAutoRedirect = false
+    });
+builder.Services.AddScoped<IIntegrationConnectionTester, IntegrationConnectionTester>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
@@ -18,6 +38,8 @@ if (!app.Environment.IsDevelopment())
 }
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseHttpsRedirection();
+app.UseAuthentication();
+app.UseAuthorization();
 
 app.UseAntiforgery();
 
