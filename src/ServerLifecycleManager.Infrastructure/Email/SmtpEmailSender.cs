@@ -75,7 +75,6 @@ public sealed class SmtpEmailSender(
 				return EmailDeliveryResult.Failure("La passerelle SMTP n’a accepté aucun destinataire.");
 			}
 
-			await client.DisconnectAsync(true, cancellationToken);
 			return EmailDeliveryResult.Success();
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
