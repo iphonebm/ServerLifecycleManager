@@ -115,3 +115,68 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125183309_AddVCenterInventoryLookupHistory'
+)
+BEGIN
+    CREATE TABLE [InventoryLookupSnapshots] (
+        [Id] bigint NOT NULL IDENTITY,
+        [Hostname] nvarchar(253) NOT NULL,
+        [CollectedAtUtc] datetimeoffset NOT NULL,
+        [SnapshotJson] nvarchar(max) NOT NULL,
+        CONSTRAINT [PK_InventoryLookupSnapshots] PRIMARY KEY ([Id])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125183309_AddVCenterInventoryLookupHistory'
+)
+BEGIN
+    CREATE INDEX [IX_InventoryLookupSnapshots_Hostname_CollectedAtUtc] ON [InventoryLookupSnapshots] ([Hostname], [CollectedAtUtc]);
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261125183309_AddVCenterInventoryLookupHistory'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261125183309_AddVCenterInventoryLookupHistory', N'10.0.12');
+END;
+
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261126120000_AddIntegrationConnectorConfigurations'
+)
+BEGIN
+    CREATE TABLE [IntegrationConnectorConfigurations] (
+        [ConnectorKey] nvarchar(30) NOT NULL,
+        [BaseUrl] nvarchar(500) NOT NULL,
+        [ClientId] nvarchar(256) NOT NULL,
+        [Username] nvarchar(256) NOT NULL,
+        [ProtectedCredentials] nvarchar(max) NOT NULL,
+        [ModifiedAtUtc] datetimeoffset NOT NULL,
+        [ModifiedBy] nvarchar(256) NOT NULL,
+        CONSTRAINT [PK_IntegrationConnectorConfigurations] PRIMARY KEY ([ConnectorKey])
+    );
+END;
+
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261126120000_AddIntegrationConnectorConfigurations'
+)
+BEGIN
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261126120000_AddIntegrationConnectorConfigurations', N'10.0.12');
+END;
+
+COMMIT;
+GO
+

@@ -1,5 +1,6 @@
 ﻿<MudNavMenu>
     <MudNavLink Href="/" Match="NavLinkMatch.All">Tableau de bord</MudNavLink>
+    <MudNavLink Href="/nouvelle-reforme" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.AddCircleOutline">Nouvelle réforme</MudNavLink>
     <AuthorizeView Policy="@AuthorizationPolicies.Administrators">
         <Authorized>
             <MudNavLink Href="/administration">Administration des intégrations</MudNavLink>

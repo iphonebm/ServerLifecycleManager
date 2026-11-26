@@ -38,6 +38,29 @@ html, body {
     overflow-wrap: anywhere;
 }
 
+.reform-page {
+    --dashboard-background: #000;
+    --dashboard-foreground: #e5e7eb;
+    --dashboard-muted: #9ca3af;
+    --dashboard-border: #171717;
+    min-height: calc(100vh - 64px);
+    margin: 0 -24px -24px;
+    padding: 24px 12px 32px;
+    background: var(--dashboard-background);
+    color: var(--dashboard-foreground);
+}
+
+[data-theme="light"] .reform-page {
+    --dashboard-background: #f5f7fb;
+    --dashboard-foreground: #172033;
+    --dashboard-muted: #64748b;
+    --dashboard-border: #dce2ea;
+}
+
+.reform-page .mud-typography {
+    color: inherit;
+}
+
 .dashboard-page {
     --dashboard-background: #000;
     --dashboard-foreground: #e5e7eb;

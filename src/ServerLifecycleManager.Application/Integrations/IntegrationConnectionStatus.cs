@@ -12,6 +12,10 @@ public interface IIntegrationConnectionTester
 
 	Task<IntegrationConnectionStatus> TestMecmAsync(CancellationToken cancellationToken = default);
 
+	Task<IntegrationConnectionStatus> TestVCenterAsync(CancellationToken cancellationToken = default);
+
+	Task<IntegrationConnectionStatus> TestNutanixAsync(CancellationToken cancellationToken = default);
+
 	SqlServerConnectionInfo GetSqlServerConnectionInfo();
 
 	Task<IntegrationConnectionStatus> TestSqlServerAsync(CancellationToken cancellationToken = default);

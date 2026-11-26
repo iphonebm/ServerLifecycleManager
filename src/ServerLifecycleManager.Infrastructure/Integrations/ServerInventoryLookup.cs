@@ -3,16 +3,18 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Options;
 using ServerLifecycleManager.Application.Integrations;
 
 namespace ServerLifecycleManager.Infrastructure.Integrations;
 
 public sealed class ServerInventoryLookup(
 	IHttpClientFactory httpClientFactory,
-	IOptions<IntegrationOptions> options,
+	IIntegrationConnectorSettingsManager connectorSettingsManager,
 	ActiveDirectoryInventoryLookup activeDirectoryLookup,
-	DnsInventoryLookup dnsInventoryLookup) : IServerInventoryLookup
+	DnsInventoryLookup dnsInventoryLookup,
+	VCenterInventoryLookup vCenterInventoryLookup,
+	NutanixInventoryLookup nutanixInventoryLookup,
+	IInventoryLookupHistory inventoryLookupHistory) : IServerInventoryLookup
 {
 	private static readonly IReadOnlyDictionary<string, string> GlpiFieldNames =
 		new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -67,29 +69,37 @@ public sealed class ServerInventoryLookup(
 			["CreationDate"] = "Date de création de l’inventaire"
 		};
 
-	private readonly IntegrationOptions _options = options.Value;
-
 	public async Task<ServerInventoryLookupResult> LookupAsync(
 		string hostname,
 		CancellationToken cancellationToken = default)
 	{
-		var glpiTask = LookupGlpiAsync(hostname, cancellationToken);
-		var mecmTask = LookupMecmAsync(hostname, cancellationToken);
+		var settings = await connectorSettingsManager.GetRuntimeSettingsAsync(cancellationToken);
+		var glpiTask = LookupGlpiAsync(hostname, settings.Glpi, cancellationToken);
+		var mecmTask = LookupMecmAsync(hostname, settings.Mecm, cancellationToken);
 		var activeDirectoryTask = activeDirectoryLookup.LookupAsync(hostname, cancellationToken);
 		var dnsTask = dnsInventoryLookup.LookupAsync(hostname, cancellationToken);
-		await Task.WhenAll(glpiTask, mecmTask, activeDirectoryTask, dnsTask);
+		var vCenterTask = vCenterInventoryLookup.LookupAsync(hostname, settings.VCenter, cancellationToken);
+		var nutanixTask = nutanixInventoryLookup.LookupAsync(hostname, settings.Nutanix, cancellationToken);
+		await Task.WhenAll(glpiTask, mecmTask, activeDirectoryTask, dnsTask, vCenterTask, nutanixTask);
 
-		return new ServerInventoryLookupResult(
+		var result = new ServerInventoryLookupResult(
 			hostname,
+			DateTimeOffset.UtcNow,
 			await glpiTask,
 			await mecmTask,
 			await activeDirectoryTask,
-			await dnsTask);
+			await dnsTask,
+			await vCenterTask,
+			await nutanixTask);
+		var persistence = await inventoryLookupHistory.RecordAsync(result, cancellationToken);
+		return result with { Persistence = persistence };
 	}
 
-	private async Task<InventorySourceResult> LookupGlpiAsync(string hostname, CancellationToken cancellationToken)
+	private async Task<InventorySourceResult> LookupGlpiAsync(
+		string hostname,
+		GlpiRuntimeSettings glpi,
+		CancellationToken cancellationToken)
 	{
-		var glpi = _options.Glpi;
 		if (!TryCreateHttpsUri(glpi.BaseUrl, out var baseUri))
 		{
 			return Unconfigured("GLPI", "L’URL GLPI n’est pas configurée ou n’utilise pas HTTPS.");
@@ -173,9 +183,12 @@ public sealed class ServerInventoryLookup(
 		}
 	}
 
-	private async Task<InventorySourceResult> LookupMecmAsync(string hostname, CancellationToken cancellationToken)
+	private async Task<InventorySourceResult> LookupMecmAsync(
+		string hostname,
+		MecmRuntimeSettings mecm,
+		CancellationToken cancellationToken)
 	{
-		if (!TryCreateHttpsUri(_options.Mecm.AdminServiceUrl, out var baseUri))
+		if (!TryCreateHttpsUri(mecm.AdminServiceUrl, out var baseUri))
 		{
 			return Unconfigured("MECM", "L’URL AdminService MECM n’est pas configurée ou n’utilise pas HTTPS.");
 		}

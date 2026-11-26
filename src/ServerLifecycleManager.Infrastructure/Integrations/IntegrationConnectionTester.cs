@@ -7,7 +7,6 @@ using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using Microsoft.Extensions.Options;
 using ServerLifecycleManager.Application.Integrations;
 using ServerLifecycleManager.Infrastructure.Persistence;
 
@@ -15,16 +14,17 @@ namespace ServerLifecycleManager.Infrastructure.Integrations;
 
 public sealed class IntegrationConnectionTester(
 	IHttpClientFactory httpClientFactory,
-	IOptions<IntegrationOptions> options,
+	IIntegrationConnectorSettingsManager connectorSettingsManager,
 	IConfiguration configuration,
+	VCenterInventoryLookup vCenterInventoryLookup,
+	NutanixInventoryLookup nutanixInventoryLookup,
 	ILogger<IntegrationConnectionTester> logger) : IIntegrationConnectionTester
 {
-	private readonly IntegrationOptions _options = options.Value;
 	private const string SqlServerConnectionStringName = "ServerLifecycleManager";
 
 	public async Task<IntegrationConnectionStatus> TestGlpiAsync(CancellationToken cancellationToken = default)
 	{
-		var glpi = _options.Glpi;
+		var glpi = (await connectorSettingsManager.GetRuntimeSettingsAsync(cancellationToken)).Glpi;
 		if (!TryCreateHttpsUri(glpi.BaseUrl, "api.php/token", out var tokenUri)
 			|| !TryCreateHttpsUri(glpi.BaseUrl, "api.php/v2/Computer?limit=1", out var computerUri))
 		{
@@ -87,6 +87,16 @@ public sealed class IntegrationConnectionTester(
 			return Failure("GLPI", "La réponse OAuth2 de GLPI est invalide.");
 		}
 	}
+
+	public async Task<IntegrationConnectionStatus> TestVCenterAsync(CancellationToken cancellationToken = default) =>
+		await vCenterInventoryLookup.TestConnectionAsync(
+			(await connectorSettingsManager.GetRuntimeSettingsAsync(cancellationToken)).VCenter,
+			cancellationToken);
+
+	public async Task<IntegrationConnectionStatus> TestNutanixAsync(CancellationToken cancellationToken = default) =>
+		await nutanixInventoryLookup.TestConnectionAsync(
+			(await connectorSettingsManager.GetRuntimeSettingsAsync(cancellationToken)).Nutanix,
+			cancellationToken);
 
 	public SqlServerConnectionInfo GetSqlServerConnectionInfo()
 	{
@@ -177,7 +187,8 @@ public sealed class IntegrationConnectionTester(
 
 	public async Task<IntegrationConnectionStatus> TestMecmAsync(CancellationToken cancellationToken = default)
 	{
-		if (!TryCreateHttpsUri(_options.Mecm.AdminServiceUrl, "wmi/SMS_Site?$top=1", out var siteUri))
+		var mecm = (await connectorSettingsManager.GetRuntimeSettingsAsync(cancellationToken)).Mecm;
+		if (!TryCreateHttpsUri(mecm.AdminServiceUrl, "wmi/SMS_Site?$top=1", out var siteUri))
 		{
 			return Failure("MECM", "L’URL AdminService est absente ou invalide. Une URL HTTPS est requise.");
 		}

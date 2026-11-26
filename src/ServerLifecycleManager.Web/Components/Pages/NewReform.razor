@@ -1,0 +1,201 @@
+@page "/nouvelle-reforme"
+@attribute [Authorize]
+@using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using ServerLifecycleManager.Application.Integrations
+@using ServerLifecycleManager.Application.Reforms
+@inject IServerInventoryLookup InventoryLookup
+@inject IReformRequestService ReformRequestService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<PageTitle>Nouvelle réforme — Gestion des réformes</PageTitle>
+
+<div class="reform-page">
+	<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pa-0">
+		<MudPaper Class="reform-search-panel" Elevation="0">
+			<div class="reform-search-heading">
+				<div>
+					<MudText Typo="Typo.h5">Nouvelle réforme</MudText>
+					<MudText Typo="Typo.body2" Class="dashboard-empty-state">Saisissez le dossier et le hostname. Toutes les sources disponibles — GLPI, MECM, Active Directory, DNS, VMware vCenter et Nutanix — sont interrogées en parallèle pour préremplir l’aperçu de la fiche.</MudText>
+				</div>
+				<MudChip T="string" Color="Color.Info" Variant="Variant.Outlined">Sources multiples</MudChip>
+			</div>
+
+			<form class="reform-search-form" @onsubmit="SubmitAsync" @onsubmit:preventDefault>
+				<MudTextField T="string" Label="Numéro de dossier" @bind-Value="_caseNumber" Variant="Variant.Outlined" Required="true" MaxLength="50" />
+				<MudTextField T="string" Label="Hostname" @bind-Value="_hostname" Variant="Variant.Outlined" Required="true" MaxLength="253" />
+				<MudButton ButtonType="ButtonType.Submit" Variant="Variant.Filled" Color="Color.Primary" Disabled="_isLoading">
+					@if (_isLoading)
+					{
+						<MudProgressCircular Size="Size.Small" Indeterminate="true" Class="mr-2" />
+						<span>Recherche…</span>
+					}
+					else
+					{
+						<span>Valider et rechercher</span>
+					}
+				</MudButton>
+			</form>
+
+			@if (!string.IsNullOrWhiteSpace(_validationMessage))
+			{
+				<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@_validationMessage</MudAlert>
+			}
+			@if (!string.IsNullOrWhiteSpace(_lookupError))
+			{
+				<MudAlert Severity="Severity.Error" Dense="true" Class="mt-3">@_lookupError</MudAlert>
+			}
+
+			@if (_preview is not null)
+			{
+				<section class="reform-preview" aria-labelledby="reform-preview-title">
+					<MudText Typo="Typo.subtitle1" id="reform-preview-title">Fiche de réforme — aperçu des sources disponibles, non enregistré</MudText>
+					<div class="reform-preview-summary">
+						<span><strong>Dossier :</strong> @_caseNumber</span>
+						<span><strong>Hostname :</strong> @_preview.Hostname</span>
+						<span><strong>Collecte (UTC) :</strong> @_preview.CollectedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</span>
+					</div>
+					@if (_preview.Persistence is { } persistence)
+					{
+						<MudAlert Severity="@(persistence.IsPersisted ? Severity.Success : Severity.Warning)" Dense="true" Class="mt-3">@persistence.Message</MudAlert>
+					}
+					@if (_inventoryConflicts.Count > 0)
+					{
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">
+							Les sources ne concordent pas sur certains champs ; vérifiez-les avant toute création de demande.
+							<ul class="mb-0">
+								@foreach (var conflict in _inventoryConflicts)
+								{
+									<li>@conflict</li>
+								}
+							</ul>
+						</MudAlert>
+					}
+					<MudGrid Spacing="2" Class="mt-2">
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.Glpi" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.Mecm" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.ActiveDirectory" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.Dns" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.VCenter" />
+						</MudItem>
+						<MudItem xs="12" md="6">
+							<InventorySourcePanel Result="_preview.Nutanix" />
+						</MudItem>
+					</MudGrid>
+					<div class="reform-save-actions">
+						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
+							@(_isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
+						</MudButton>
+						@if (_savedRequestId.HasValue)
+						{
+							<MudText Typo="Typo.caption">Identifiant : @_savedRequestId</MudText>
+						}
+					</div>
+					@if (_createResult is not null)
+					{
+						<MudAlert Severity="@(_createResult.IsSuccess ? Severity.Success : Severity.Error)" Dense="true" Class="mt-3">@_createResult.Message</MudAlert>
+					}
+				</section>
+			}
+		</MudPaper>
+	</MudContainer>
+</div>
+
+@code {
+	private string _caseNumber = string.Empty;
+	private string _hostname = string.Empty;
+	private string? _validationMessage;
+	private string? _lookupError;
+	private bool _isLoading;
+	private bool _isSaving;
+	private ServerInventoryLookupResult? _preview;
+	private IReadOnlyList<string> _inventoryConflicts = [];
+	private CreateReformRequestResult? _createResult;
+	private Guid? _savedRequestId;
+
+	private async Task SubmitAsync()
+	{
+		_validationMessage = null;
+		_lookupError = null;
+		_preview = null;
+		_inventoryConflicts = [];
+		_createResult = null;
+		_savedRequestId = null;
+
+		_caseNumber = _caseNumber.Trim();
+		_hostname = _hostname.Trim();
+		if (!System.Text.RegularExpressions.Regex.IsMatch(_caseNumber, @"^[A-Za-z0-9][A-Za-z0-9._/-]{0,49}$"))
+		{
+			_validationMessage = "Le numéro de dossier est requis et doit contenir au maximum 50 caractères (lettres, chiffres, point, tiret, barre oblique ou souligné).";
+			return;
+		}
+
+		if (_hostname.Length > 253
+			|| !System.Text.RegularExpressions.Regex.IsMatch(_hostname, @"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$"))
+		{
+			_validationMessage = "Saisissez un hostname valide (nom DNS, sans espaces).";
+			return;
+		}
+
+		_isLoading = true;
+		try
+		{
+			_preview = await InventoryLookup.LookupAsync(_hostname);
+			_inventoryConflicts = FindInventoryConflicts(_preview);
+		}
+		catch (HttpRequestException)
+		{
+			_lookupError = "Une erreur réseau a empêché la recherche dans les inventaires.";
+		}
+		catch (OperationCanceledException)
+		{
+			_lookupError = "La recherche a été interrompue.";
+		}
+		finally
+		{
+			_isLoading = false;
+		}
+	}
+
+	private async Task CreateDraftAsync()
+	{
+		if (_preview is null || _isSaving)
+		{
+			return;
+		}
+
+		_isSaving = true;
+		_createResult = null;
+		try
+		{
+			var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			_createResult = await ReformRequestService.CreateDraftAsync(new CreateReformRequestCommand(
+				_caseNumber,
+				_preview.Hostname,
+				_preview,
+				authenticationState.User.Identity?.Name ?? string.Empty));
+			_savedRequestId = _createResult.RequestId;
+		}
+		finally
+		{
+			_isSaving = false;
+		}
+	}
+
+	private static IReadOnlyList<string> FindInventoryConflicts(ServerInventoryLookupResult result) =>
+		new[] { result.Glpi, result.Mecm, result.ActiveDirectory, result.Dns, result.VCenter, result.Nutanix }
+			.SelectMany(source => source.Fields.Select(field => (source.SourceName, field.Name, field.Value)))
+			.GroupBy(field => field.Name, StringComparer.OrdinalIgnoreCase)
+			.Where(group => group.Select(field => field.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
+			.Select(group => $"{group.Key} : {string.Join(" / ", group.Select(field => $"{field.SourceName} « {field.Value} »"))}")
+			.ToArray();
+}

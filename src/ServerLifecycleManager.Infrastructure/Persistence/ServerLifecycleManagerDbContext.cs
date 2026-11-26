@@ -10,8 +10,23 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 
 	public DbSet<ReformRequestEntity> ReformRequests => Set<ReformRequestEntity>();
 
+	public DbSet<InventoryLookupSnapshotEntity> InventoryLookupSnapshots => Set<InventoryLookupSnapshotEntity>();
+
+	public DbSet<IntegrationConnectorConfigurationEntity> IntegrationConnectorConfigurations => Set<IntegrationConnectorConfigurationEntity>();
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
+		var connector = modelBuilder.Entity<IntegrationConnectorConfigurationEntity>();
+		connector.ToTable("IntegrationConnectorConfigurations");
+		connector.HasKey(configuration => configuration.ConnectorKey);
+		connector.Property(configuration => configuration.ConnectorKey).HasMaxLength(30).IsRequired();
+		connector.Property(configuration => configuration.BaseUrl).HasMaxLength(500).IsRequired();
+		connector.Property(configuration => configuration.ClientId).HasMaxLength(256).IsRequired();
+		connector.Property(configuration => configuration.Username).HasMaxLength(256).IsRequired();
+		connector.Property(configuration => configuration.ProtectedCredentials).HasColumnType("nvarchar(max)").IsRequired();
+		connector.Property(configuration => configuration.ModifiedAtUtc).IsRequired();
+		connector.Property(configuration => configuration.ModifiedBy).HasMaxLength(256).IsRequired();
+
 		var smtp = modelBuilder.Entity<SmtpGatewayConfigurationEntity>();
 		smtp.ToTable("SmtpGatewayConfigurations", table => table.HasCheckConstraint("CK_SmtpGatewayConfigurations_SingletonId", "[Id] = 1"));
 		smtp.HasKey(configuration => configuration.Id);
@@ -49,7 +64,23 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 		reform.Property(request => request.CreatedBy).HasMaxLength(256).IsRequired();
 		reform.HasIndex(request => new { request.CaseNumberKey, request.HostnameKey }).IsUnique();
 		reform.HasIndex(request => request.CreatedAtUtc);
+
+		var inventoryLookup = modelBuilder.Entity<InventoryLookupSnapshotEntity>();
+		inventoryLookup.ToTable("InventoryLookupSnapshots");
+		inventoryLookup.HasKey(snapshot => snapshot.Id);
+		inventoryLookup.Property(snapshot => snapshot.Hostname).HasMaxLength(253).IsRequired();
+		inventoryLookup.Property(snapshot => snapshot.CollectedAtUtc).IsRequired();
+		inventoryLookup.Property(snapshot => snapshot.SnapshotJson).HasColumnType("nvarchar(max)").IsRequired();
+		inventoryLookup.HasIndex(snapshot => new { snapshot.Hostname, snapshot.CollectedAtUtc });
 	}
+}
+
+public sealed class InventoryLookupSnapshotEntity
+{
+	public long Id { get; set; }
+	public string Hostname { get; set; } = string.Empty;
+	public DateTimeOffset CollectedAtUtc { get; set; }
+	public string SnapshotJson { get; set; } = string.Empty;
 }
 
 public sealed class ReformRequestEntity
@@ -73,6 +104,17 @@ public sealed class AuditLogEntity
 	public string EntityId { get; set; } = string.Empty;
 	public string UserName { get; set; } = string.Empty;
 	public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+public sealed class IntegrationConnectorConfigurationEntity
+{
+	public string ConnectorKey { get; set; } = string.Empty;
+	public string BaseUrl { get; set; } = string.Empty;
+	public string ClientId { get; set; } = string.Empty;
+	public string Username { get; set; } = string.Empty;
+	public string ProtectedCredentials { get; set; } = string.Empty;
+	public DateTimeOffset ModifiedAtUtc { get; set; }
+	public string ModifiedBy { get; set; } = string.Empty;
 }
 
 public sealed class SmtpGatewayConfigurationEntity

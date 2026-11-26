@@ -34,6 +34,12 @@ builder.Services.Configure<IntegrationOptions>(builder.Configuration.GetSection(
 builder.Services.Configure<EmailGatewayOptions>(builder.Configuration.GetSection(EmailGatewayOptions.SectionName));
 builder.Services.AddDataProtection().SetApplicationName("ServerLifecycleManager");
 var databaseConnectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
+if (string.IsNullOrWhiteSpace(databaseConnectionString) && builder.Environment.IsDevelopment())
+{
+    databaseConnectionString = "Server=(localdb)\\MSSQLLocalDB;Database=ServerLifecycleManager;Integrated Security=True;TrustServerCertificate=True";
+    builder.Configuration["ConnectionStrings:ServerLifecycleManager"] = databaseConnectionString;
+}
+
 if (!string.IsNullOrWhiteSpace(databaseConnectionString))
 {
     databaseConnectionString = DatabaseConnectionStringPolicy.EnforceTransportSecurity(databaseConnectionString);
@@ -41,6 +47,7 @@ if (!string.IsNullOrWhiteSpace(databaseConnectionString))
 builder.Services.AddDbContext<ServerLifecycleManagerDbContext>(options =>
     options.UseSqlServer(databaseConnectionString ?? string.Empty));
 builder.Services.AddScoped<ISmtpGatewaySettingsManager, SmtpGatewaySettingsManager>();
+builder.Services.AddScoped<IIntegrationConnectorSettingsManager, IntegrationConnectorSettingsManager>();
 builder.Services.AddScoped<IDatabaseSchemaManager, DatabaseSchemaManager>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
@@ -51,9 +58,16 @@ builder.Services.AddHttpClient("MECM", client => client.Timeout = TimeSpan.FromS
         UseDefaultCredentials = true,
         AllowAutoRedirect = false
     });
+builder.Services.AddHttpClient("VCenter", client => client.Timeout = TimeSpan.FromSeconds(15))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient("Nutanix", client => client.Timeout = TimeSpan.FromSeconds(20))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IIntegrationConnectionTester, IntegrationConnectionTester>();
 builder.Services.AddScoped<ActiveDirectoryInventoryLookup>();
 builder.Services.AddScoped<DnsInventoryLookup>();
+builder.Services.AddScoped<VCenterInventoryLookup>();
+builder.Services.AddScoped<NutanixInventoryLookup>();
+builder.Services.AddScoped<IInventoryLookupHistory, InventoryLookupHistoryService>();
 builder.Services.AddScoped<IServerInventoryLookup, ServerInventoryLookup>();
 builder.Services.AddScoped<IReformRequestService, ReformRequestService>();
 builder.Services.AddMudServices();

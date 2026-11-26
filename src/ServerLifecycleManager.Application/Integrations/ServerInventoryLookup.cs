@@ -12,10 +12,14 @@ public sealed record InventorySourceResult(
 
 public sealed record ServerInventoryLookupResult(
 	string Hostname,
+	DateTimeOffset CollectedAtUtc,
 	InventorySourceResult Glpi,
 	InventorySourceResult Mecm,
 	InventorySourceResult ActiveDirectory,
-	InventorySourceResult Dns);
+	InventorySourceResult Dns,
+	InventorySourceResult VCenter,
+	InventorySourceResult Nutanix,
+	InventoryLookupPersistenceResult? Persistence = null);
 
 public interface IServerInventoryLookup
 {

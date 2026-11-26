@@ -10,6 +10,7 @@
 @using ServerLifecycleManager.Infrastructure.Integrations
 @using ServerLifecycleManager.Web.Security
 @inject IIntegrationConnectionTester ConnectionTester
+@inject IIntegrationConnectorSettingsManager ConnectorSettingsManager
 @inject IOptions<IntegrationOptions> IntegrationOptions
 @inject ISmtpGatewaySettingsManager SmtpSettingsManager
 @inject IDatabaseSchemaManager DatabaseSchemaManager
@@ -22,45 +23,87 @@
 	<MudText Typo="Typo.h4" GutterBottom="true">Administration</MudText>
 	<MudText Typo="Typo.body1" Class="mb-4">Gérez les connexions, la base de données et les notifications de Server Lifecycle Manager.</MudText>
 
-	<MudTabs Rounded="true" Border="true" Elevation="1" PanelClass="pa-4">
+	<MudTabs Rounded="true" Border="true" Elevation="1" TabPanelsClass="pa-4">
 		<MudTabPanel Text="Inventaire">
-			<MudText Typo="Typo.h6" Class="mb-1">Sources d’inventaire</MudText>
-			<MudText Typo="Typo.body2" Class="mb-4">Les URL GLPI, MECM et Active Directory proviennent de la configuration sécurisée de l’hôte. La recherche LDAP nécessite LDAPS et utilise l’identité Windows du processus.</MudText>
-			<MudAlert Severity="@(_activeDirectoryConfigured ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-4">Active Directory : @(_activeDirectoryConfigured ? $"LDAPS configuré sur {IntegrationOptions.Value.ActiveDirectory.LdapServer}" : "non configuré — renseignez LdapServer et SearchBaseDn dans Integrations:ActiveDirectory")</MudAlert>
-			<MudGrid Spacing="3">
-				<MudItem xs="12" md="6">
+			<MudText Typo="Typo.h6" Class="mb-1">Connecteurs d’inventaire</MudText>
+			<MudText Typo="Typo.body2" Class="mb-4">Configurez chaque source séparément. Les secrets sont chiffrés en base, jamais réaffichés et conservés lorsque le champ secret reste vide. Les connecteurs sont utilisés en lecture seule.</MudText>
+			@if (_connectorLoadResult is { IsSuccess: false })
+			{
+				<MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_connectorLoadResult.Message</MudAlert>
+			}
+			else if (!string.IsNullOrWhiteSpace(_connectorSettings?.Message))
+			{
+				<MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">@_connectorSettings.Message</MudAlert>
+			}
+			<MudAlert Severity="@(_activeDirectoryConfigured ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-4">Active Directory : @(_activeDirectoryConfigured ? $"LDAPS configuré sur {IntegrationOptions.Value.ActiveDirectory.LdapServer}" : "non configuré — renseignez LdapServer et SearchBaseDn dans Integrations:ActiveDirectory"). DNS et Active Directory restent configurés dans l’hôte.</MudAlert>
+			<MudTabs Rounded="true" Border="true" Elevation="0" TabPanelsClass="pa-4">
+				<MudTabPanel Text="GLPI">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
-						<MudText Typo="Typo.h6" GutterBottom="true">GLPI — API REST OAuth2</MudText>
-						<MudText Typo="Typo.body2" Class="mb-3">URL : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Glpi.BaseUrl) ? "Non configurée" : IntegrationOptions.Value.Glpi.BaseUrl)</MudText>
-						<MudText Typo="Typo.body2" Class="mb-4">Vérifie l’authentification et l’accès en lecture à l’inventaire des ordinateurs.</MudText>
-						<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingGlpi" OnClick="TestGlpiAsync">
-							@(_testingGlpi ? "Test en cours…" : "Tester GLPI")
-						</MudButton>
-						@if (_glpiResult is not null)
-						{
-							<MudAlert Severity="@(_glpiResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
-								@_glpiResult.Message — @_glpiResult.CheckedAt.ToLocalTime().ToString("g")
-							</MudAlert>
-						}
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">GLPI — API REST OAuth2</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Flux OAuth2 password grant, portée api, puis accès en lecture à l’inventaire des ordinateurs. URL HTTPS obligatoire. Le test utilise les derniers paramètres enregistrés : enregistrez avant de tester.</MudText>
+						<MudGrid Spacing="2">
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_glpiBaseUrl" Label="URL de base GLPI" Placeholder="https://glpi.exemple.intra/" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_glpiClientId" Label="Identifiant client OAuth2" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_glpiClientSecret" Label="Secret client OAuth2" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.Glpi.HasClientSecret == true ? "Laisser vide pour conserver le secret" : "Saisir le secret client")" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_glpiUsername" Label="Utilisateur GLPI" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_glpiPassword" Label="Mot de passe GLPI" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.Glpi.HasPassword == true ? "Laisser vide pour conserver le mot de passe" : "Saisir le mot de passe")" /></MudItem>
+						</MudGrid>
+						<div class="admin-actions mt-4">
+							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingGlpi || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveGlpiSettingsAsync">@(_savingGlpi ? "Enregistrement…" : "Enregistrer GLPI")</MudButton>
+							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingGlpi" OnClick="TestGlpiAsync">@(_testingGlpi ? "Test en cours…" : "Tester GLPI")</MudButton>
+						</div>
+						@if (_glpiSaveResult is not null) { <MudAlert Severity="@(_glpiSaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_glpiSaveResult.Message</MudAlert> }
+						@if (_glpiResult is not null) { <MudAlert Severity="@(_glpiResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_glpiResult.Message — @_glpiResult.CheckedAt.ToLocalTime().ToString("g")</MudAlert> }
 					</MudPaper>
-				</MudItem>
-				<MudItem xs="12" md="6">
+				</MudTabPanel>
+				<MudTabPanel Text="MECM">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
-						<MudText Typo="Typo.h6" GutterBottom="true">MECM — AdminService</MudText>
-						<MudText Typo="Typo.body2" Class="mb-3">URL : @(string.IsNullOrWhiteSpace(IntegrationOptions.Value.Mecm.AdminServiceUrl) ? "Non configurée" : IntegrationOptions.Value.Mecm.AdminServiceUrl)</MudText>
-						<MudText Typo="Typo.body2" Class="mb-4">Utilise l’identité Windows du processus et vérifie l’accès en lecture à SMS_Site.</MudText>
-						<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">
-							@(_testingMecm ? "Test en cours…" : "Tester MECM")
-						</MudButton>
-						@if (_mecmResult is not null)
-						{
-							<MudAlert Severity="@(_mecmResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">
-								@_mecmResult.Message — @_mecmResult.CheckedAt.ToLocalTime().ToString("g")
-							</MudAlert>
-						}
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">MECM — AdminService</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">L’accès AdminService utilise l’identité Windows du processus IIS ; configurez les droits de lecture de cette identité sur MECM. Aucun mot de passe n’est stocké par l’application. Le test utilise la dernière URL enregistrée.</MudText>
+						<MudTextField T="string" @bind-Value="_mecmAdminServiceUrl" Label="URL AdminService" Placeholder="https://mecm.exemple.intra/AdminService/v1.0/" Variant="Variant.Outlined" MaxLength="500" Required="true" />
+						<div class="admin-actions mt-4">
+							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingMecm || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveMecmSettingsAsync">@(_savingMecm ? "Enregistrement…" : "Enregistrer MECM")</MudButton>
+							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">@(_testingMecm ? "Test en cours…" : "Tester MECM")</MudButton>
+						</div>
+						@if (_mecmSaveResult is not null) { <MudAlert Severity="@(_mecmSaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_mecmSaveResult.Message</MudAlert> }
+						@if (_mecmResult is not null) { <MudAlert Severity="@(_mecmResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_mecmResult.Message — @_mecmResult.CheckedAt.ToLocalTime().ToString("g")</MudAlert> }
 					</MudPaper>
-				</MudItem>
-			</MudGrid>
+				</MudTabPanel>
+				<MudTabPanel Text="VMware vCenter">
+					<MudPaper Class="admin-card pa-5" Elevation="0">
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">VMware vCenter — API REST</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Compte vCenter dédié en lecture seule. La collecte VM (état, processeurs, mémoire, OS et version matérielle) est horodatée et conservée en base. Le test utilise les derniers paramètres enregistrés.</MudText>
+						<MudGrid Spacing="2">
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_vCenterBaseUrl" Label="URL de base vCenter" Placeholder="https://vcenter.exemple.intra/" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_vCenterUsername" Label="Compte de lecture" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_vCenterPassword" Label="Mot de passe" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.VCenter.HasPassword == true ? "Laisser vide pour conserver le mot de passe" : "Saisir le mot de passe")" /></MudItem>
+						</MudGrid>
+						<div class="admin-actions mt-4">
+							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingVCenter || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveVCenterSettingsAsync">@(_savingVCenter ? "Enregistrement…" : "Enregistrer vCenter")</MudButton>
+							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingVCenter" OnClick="TestVCenterAsync">@(_testingVCenter ? "Test en cours…" : "Tester vCenter")</MudButton>
+						</div>
+						@if (_vCenterSaveResult is not null) { <MudAlert Severity="@(_vCenterSaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_vCenterSaveResult.Message</MudAlert> }
+						@if (_vCenterResult is not null) { <MudAlert Severity="@(_vCenterResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_vCenterResult.Message — @_vCenterResult.CheckedAt.ToLocalTime().ToString("g")</MudAlert> }
+					</MudPaper>
+				</MudTabPanel>
+				<MudTabPanel Text="Nutanix">
+					<MudPaper Class="admin-card pa-5" Elevation="0">
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">Nutanix Prism Central — API REST v3</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Compte Prism Central dédié en lecture seule. Recherche des VM par nom : UUID, état, vCPU, mémoire, disques, hyperviseur, cluster et hôte. Le test utilise les derniers paramètres enregistrés.</MudText>
+						<MudGrid Spacing="2">
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_nutanixBaseUrl" Label="URL de base Prism Central" Placeholder="https://prism.exemple.intra/" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_nutanixUsername" Label="Compte de lecture" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_nutanixPassword" Label="Mot de passe" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.Nutanix.HasPassword == true ? "Laisser vide pour conserver le mot de passe" : "Saisir le mot de passe")" /></MudItem>
+						</MudGrid>
+						<div class="admin-actions mt-4">
+							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingNutanix || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveNutanixSettingsAsync">@(_savingNutanix ? "Enregistrement…" : "Enregistrer Nutanix")</MudButton>
+							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingNutanix" OnClick="TestNutanixAsync">@(_testingNutanix ? "Test en cours…" : "Tester Nutanix")</MudButton>
+						</div>
+						@if (_nutanixSaveResult is not null) { <MudAlert Severity="@(_nutanixSaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_nutanixSaveResult.Message</MudAlert> }
+						@if (_nutanixResult is not null) { <MudAlert Severity="@(_nutanixResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_nutanixResult.Message — @_nutanixResult.CheckedAt.ToLocalTime().ToString("g")</MudAlert> }
+					</MudPaper>
+				</MudTabPanel>
+			</MudTabs>
 		</MudTabPanel>
 
 		<MudTabPanel Text="Base de données">
@@ -178,8 +221,14 @@
 @code {
 	private bool _testingGlpi;
 	private bool _testingMecm;
+	private bool _testingVCenter;
+	private bool _testingNutanix;
 	private bool _testingSqlServer;
 	private bool _updatingSchema;
+	private bool _savingGlpi;
+	private bool _savingMecm;
+	private bool _savingVCenter;
+	private bool _savingNutanix;
 	private bool _savingSmtp;
 	private bool _sendingTestEmail;
 	private string _testRecipient = string.Empty;
@@ -195,6 +244,26 @@
 	private int _smtpTimeoutSeconds = 15;
 	private IntegrationConnectionStatus? _glpiResult;
 	private IntegrationConnectionStatus? _mecmResult;
+	private IntegrationConnectionStatus? _vCenterResult;
+	private IntegrationConnectionStatus? _nutanixResult;
+	private IntegrationConnectorSettingsResult? _connectorLoadResult;
+	private IntegrationConnectorSettingsResult? _glpiSaveResult;
+	private IntegrationConnectorSettingsResult? _mecmSaveResult;
+	private IntegrationConnectorSettingsResult? _vCenterSaveResult;
+	private IntegrationConnectorSettingsResult? _nutanixSaveResult;
+	private IntegrationConnectorsAdminSettings? _connectorSettings;
+	private string _glpiBaseUrl = string.Empty;
+	private string _glpiClientId = string.Empty;
+	private string _glpiClientSecret = string.Empty;
+	private string _glpiUsername = string.Empty;
+	private string _glpiPassword = string.Empty;
+	private string _mecmAdminServiceUrl = string.Empty;
+	private string _vCenterBaseUrl = string.Empty;
+	private string _vCenterUsername = string.Empty;
+	private string _vCenterPassword = string.Empty;
+	private string _nutanixBaseUrl = string.Empty;
+	private string _nutanixUsername = string.Empty;
+	private string _nutanixPassword = string.Empty;
 	private IntegrationConnectionStatus? _sqlServerResult;
 	private SqlServerConnectionInfo? _sqlServerInfo;
 	private DatabaseSchemaUpdateResult? _schemaResult;
@@ -209,7 +278,28 @@
 		_activeDirectoryConfigured = !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.LdapServer)
 			&& !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.SearchBaseDn);
 		_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
+		await LoadConnectorSettingsAsync();
 		await LoadSmtpSettingsAsync();
+	}
+
+	private async Task LoadConnectorSettingsAsync()
+	{
+		var result = await ConnectorSettingsManager.GetForAdministrationAsync();
+		_connectorSettings = result.Settings;
+		_connectorLoadResult = result.Result;
+		if (_connectorSettings is null)
+		{
+			return;
+		}
+
+		_glpiBaseUrl = _connectorSettings.Glpi.BaseUrl;
+		_glpiClientId = _connectorSettings.Glpi.ClientId;
+		_glpiUsername = _connectorSettings.Glpi.Username;
+		_mecmAdminServiceUrl = _connectorSettings.Mecm.AdminServiceUrl;
+		_vCenterBaseUrl = _connectorSettings.VCenter.BaseUrl;
+		_vCenterUsername = _connectorSettings.VCenter.Username;
+		_nutanixBaseUrl = _connectorSettings.Nutanix.BaseUrl;
+		_nutanixUsername = _connectorSettings.Nutanix.Username;
 	}
 
 	private async Task LoadSmtpSettingsAsync()
@@ -231,6 +321,89 @@
 		_smtpUsername = _smtpSettings.Username;
 		_smtpHasCredentials = _smtpSettings.HasCredentials;
 		_smtpTimeoutSeconds = _smtpSettings.TimeoutSeconds;
+	}
+
+	private async Task SaveGlpiSettingsAsync()
+	{
+		_savingGlpi = true;
+		try
+		{
+			var userName = await GetCurrentUserNameAsync();
+			_glpiSaveResult = await ConnectorSettingsManager.SaveGlpiAsync(
+				new GlpiRuntimeSettings(_glpiBaseUrl, _glpiClientId, _glpiClientSecret, _glpiUsername, _glpiPassword), userName);
+			_glpiClientSecret = string.Empty;
+			_glpiPassword = string.Empty;
+			if (_glpiSaveResult.IsSuccess)
+			{
+				await LoadConnectorSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingGlpi = false;
+		}
+	}
+
+	private async Task SaveMecmSettingsAsync()
+	{
+		_savingMecm = true;
+		try
+		{
+			_mecmSaveResult = await ConnectorSettingsManager.SaveMecmAsync(
+				new MecmRuntimeSettings(_mecmAdminServiceUrl), await GetCurrentUserNameAsync());
+			if (_mecmSaveResult.IsSuccess)
+			{
+				await LoadConnectorSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingMecm = false;
+		}
+	}
+
+	private async Task SaveVCenterSettingsAsync()
+	{
+		_savingVCenter = true;
+		try
+		{
+			_vCenterSaveResult = await ConnectorSettingsManager.SaveVCenterAsync(
+				new VCenterRuntimeSettings(_vCenterBaseUrl, _vCenterUsername, _vCenterPassword), await GetCurrentUserNameAsync());
+			_vCenterPassword = string.Empty;
+			if (_vCenterSaveResult.IsSuccess)
+			{
+				await LoadConnectorSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingVCenter = false;
+		}
+	}
+
+	private async Task SaveNutanixSettingsAsync()
+	{
+		_savingNutanix = true;
+		try
+		{
+			_nutanixSaveResult = await ConnectorSettingsManager.SaveNutanixAsync(
+				new NutanixRuntimeSettings(_nutanixBaseUrl, _nutanixUsername, _nutanixPassword), await GetCurrentUserNameAsync());
+			_nutanixPassword = string.Empty;
+			if (_nutanixSaveResult.IsSuccess)
+			{
+				await LoadConnectorSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingNutanix = false;
+		}
+	}
+
+	private async Task<string> GetCurrentUserNameAsync()
+	{
+		var authState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+		return authState.User.Identity?.Name ?? "Unknown";
 	}
 
 	private async Task TestGlpiAsync()
@@ -259,6 +432,32 @@
 		}
 	}
 
+	private async Task TestVCenterAsync()
+	{
+		_testingVCenter = true;
+		try
+		{
+			_vCenterResult = await ConnectionTester.TestVCenterAsync();
+		}
+		finally
+		{
+			_testingVCenter = false;
+		}
+	}
+
+	private async Task TestNutanixAsync()
+	{
+		_testingNutanix = true;
+		try
+		{
+			_nutanixResult = await ConnectionTester.TestNutanixAsync();
+		}
+		finally
+		{
+			_testingNutanix = false;
+		}
+	}
+
 	private async Task TestSqlServerAsync()
 	{
 		_testingSqlServer = true;
@@ -280,6 +479,7 @@
 			_schemaResult = await DatabaseSchemaManager.ApplyMigrationsAsync();
 			if (_schemaResult.IsSuccess)
 			{
+				await LoadConnectorSettingsAsync();
 				await LoadSmtpSettingsAsync();
 			}
 		}
