@@ -9,95 +9,152 @@ namespace ServerLifecycleManager.Infrastructure.Integrations;
 public sealed class DnsInventoryLookup
 {
 	private static readonly LookupClient Client = new();
+	private static readonly QueryType[] RecordTypes =
+	[
+		QueryType.A,
+		QueryType.AAAA,
+		QueryType.CNAME,
+		QueryType.MX,
+		QueryType.TXT,
+		QueryType.SRV,
+		QueryType.NS,
+		QueryType.SOA,
+		QueryType.CAA,
+		QueryType.SSHFP,
+		QueryType.TLSA,
+		QueryType.NAPTR
+	];
 
 	public async Task<InventorySourceResult> LookupAsync(string hostname, CancellationToken cancellationToken = default)
 	{
+		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+		timeout.CancelAfter(TimeSpan.FromSeconds(8));
+
 		try
 		{
-			var entry = await Dns.GetHostEntryAsync(hostname, cancellationToken);
-			var fields = new List<InventoryField>();
-			if (!string.IsNullOrWhiteSpace(entry.HostName))
+			var namesToQuery = new Queue<string>();
+			var discoveredNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+			var cnameChain = new List<string>();
+			var records = new List<DnsResourceRecord>();
+			var hostnameToQuery = hostname.TrimEnd('.');
+			discoveredNames.Add(hostnameToQuery);
+			namesToQuery.Enqueue(hostnameToQuery);
+
+			for (var depth = 0; depth < 8 && namesToQuery.Count > 0; depth++)
 			{
-				fields.Add(new InventoryField("Nom canonique", entry.HostName));
+				var currentNames = new List<string>();
+				while (namesToQuery.TryDequeue(out var name))
+				{
+					currentNames.Add(name);
+				}
+
+				var lookups = await Task.WhenAll(currentNames.Select(async name =>
+					(name, Responses: await Task.WhenAll(RecordTypes.Select(type => QueryAsync(name, type, timeout.Token))))));
+
+				foreach (var lookup in lookups)
+				{
+					var answers = lookup.Responses.SelectMany(response => response?.Answers ?? Enumerable.Empty<DnsResourceRecord>()).ToArray();
+					records.AddRange(answers);
+					foreach (var target in lookup.Responses
+						.Where(response => response is not null)
+						.SelectMany(response => response!.Answers.CnameRecords())
+						.Select(record => record.CanonicalName.ToString().TrimEnd('.'))
+						.Where(target => !string.IsNullOrWhiteSpace(target)))
+					{
+						if (discoveredNames.Add(target))
+						{
+							cnameChain.Add($"{lookup.name} → {target}");
+							namesToQuery.Enqueue(target);
+						}
+					}
+				}
 			}
 
-			var cnameChain = await GetCnameChainAsync(hostname, cancellationToken);
+			var addresses = records
+				.SelectMany(record => record switch
+				{
+					ARecord ipv4 => [ipv4.Address],
+					AaaaRecord ipv6 => [ipv6.Address],
+					_ => Array.Empty<IPAddress>()
+				})
+				.Distinct()
+				.ToArray();
+			var reverseLookups = await Task.WhenAll(addresses.Select(address => QueryAsync(
+				CreateReverseLookupName(address), QueryType.PTR, timeout.Token)));
+			var ptrRecords = reverseLookups
+				.Where(response => response is not null)
+				.SelectMany(response => response!.Answers)
+				.ToArray();
+			records.AddRange(ptrRecords);
+
+			var fields = new List<InventoryField>();
 			if (cnameChain.Count > 0)
 			{
-				fields.Add(new InventoryField("Chaîne d’alias DNS (CNAME)", string.Join(" ; ", cnameChain)));
+				fields.Add(new InventoryField("Chaîne d’alias DNS (CNAME)", string.Join(" ; ", cnameChain.Distinct(StringComparer.OrdinalIgnoreCase))));
 			}
 
-			var aliases = entry.Aliases
-				.Where(alias => !string.IsNullOrWhiteSpace(alias))
-				.Distinct(StringComparer.OrdinalIgnoreCase)
-				.ToArray();
-			if (aliases.Length > 0)
-			{
-				fields.Add(new InventoryField("Alias DNS (CNAME)", string.Join(", ", aliases)));
-			}
-
-			var addresses = entry.AddressList
-				.Select(address => address.ToString())
-				.Distinct(StringComparer.OrdinalIgnoreCase)
-				.ToArray();
 			if (addresses.Length > 0)
 			{
-				fields.Add(new InventoryField("Adresses IP DNS", string.Join(", ", addresses)));
+				fields.Add(new InventoryField("Adresses IP DNS", string.Join(", ", addresses.Select(address => address.ToString()))));
 			}
 
-			return new InventorySourceResult("DNS", true, true, true,
-				fields.Count == 0 ? "Résolution terminée, aucune donnée DNS exploitable." : "Résolution DNS réussie via le résolveur configuré sur le serveur applicatif.", fields);
-		}
-		catch (SocketException)
-		{
-			return new InventorySourceResult("DNS", true, true, false, "Aucun enregistrement DNS résolvable pour ce hostname depuis le serveur applicatif.", []);
+			foreach (var group in records
+				.GroupBy(record => record.RecordType)
+				.OrderBy(group => group.Key.ToString(), StringComparer.Ordinal))
+			{
+				var values = group.Select(record => record.ToString())
+					.Distinct(StringComparer.OrdinalIgnoreCase)
+					.OrderBy(value => value, StringComparer.OrdinalIgnoreCase)
+					.ToArray();
+				if (values.Length > 0)
+				{
+					fields.Add(new InventoryField($"Enregistrements DNS {group.Key}", string.Join("\n", values)));
+				}
+			}
+
+			return new InventorySourceResult("DNS", true, true, records.Count > 0,
+				records.Count == 0
+					? "Aucun enregistrement DNS trouvé pour ce hostname sur le résolveur configuré."
+					: "Enregistrements DNS du hostname et de ses cibles CNAME consultés, avec les PTR des adresses IP trouvées. La recherche interroge les types A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA, SSHFP, TLSA et NAPTR.",
+				fields);
 		}
 		catch (DnsResponseException)
 		{
-			return new InventorySourceResult("DNS", true, true, false, "Le serveur DNS n’a pas trouvé d’enregistrement pour ce hostname.", []);
+			return new InventorySourceResult("DNS", true, false, false, "Le résolveur DNS n’a pas pu répondre à la recherche des enregistrements.", []);
+		}
+		catch (SocketException)
+		{
+			return new InventorySourceResult("DNS", true, false, false, "Le résolveur DNS est injoignable depuis le serveur applicatif.", []);
 		}
 		catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
 		{
-			return new InventorySourceResult("DNS", true, false, false, "Le délai de résolution DNS est dépassé.", []);
+			return new InventorySourceResult("DNS", true, false, false, "Le délai de consultation des enregistrements DNS est dépassé.", []);
 		}
 	}
 
-	private static async Task<IReadOnlyList<string>> GetCnameChainAsync(string hostname, CancellationToken cancellationToken)
+	private static async Task<IDnsQueryResponse?> QueryAsync(string name, QueryType type, CancellationToken cancellationToken)
 	{
-		var chain = new List<string>();
-		var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { hostname.TrimEnd('.') };
-		var currentName = hostname.TrimEnd('.');
-		using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-		timeout.CancelAfter(TimeSpan.FromSeconds(4));
-
-		for (var depth = 0; depth < 8; depth++)
+		try
 		{
-			IDnsQueryResponse response;
-			try
-			{
-				response = await Client.QueryAsync(currentName, QueryType.CNAME, QueryClass.IN, timeout.Token);
-			}
-			catch (DnsResponseException)
-			{
-				break;
-			}
-			catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-			{
-				break;
-			}
+			return await Client.QueryAsync(name, type, QueryClass.IN, cancellationToken);
+		}
+		catch (DnsResponseException)
+		{
+			return null;
+		}
+	}
 
-			var targetName = response.Answers.CnameRecords()
-				.Select(record => record.CanonicalName.ToString().TrimEnd('.'))
-				.FirstOrDefault(name => !string.IsNullOrWhiteSpace(name));
-			if (targetName is null || !visited.Add(targetName))
-			{
-				break;
-			}
-
-			chain.Add($"{currentName} → {targetName}");
-			currentName = targetName;
+	private static string CreateReverseLookupName(IPAddress address)
+	{
+		var bytes = address.GetAddressBytes();
+		if (address.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+		{
+			return string.Join('.', bytes.Reverse()) + ".in-addr.arpa";
 		}
 
-		return chain;
+		var nibbles = bytes.Reverse()
+			.SelectMany(value => new[] { value & 0x0F, value >> 4 })
+			.Select(value => value.ToString("x"));
+		return string.Join('.', nibbles) + ".ip6.arpa";
 	}
 }
