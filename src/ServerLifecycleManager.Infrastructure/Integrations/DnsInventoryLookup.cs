@@ -49,7 +49,7 @@ public sealed class DnsInventoryLookup
 				}
 
 				var lookups = await Task.WhenAll(currentNames.Select(async name =>
-					(name, Responses: await Task.WhenAll(RecordTypes.Select(type => QueryAsync(name, type, timeout.Token))))));
+					(name, Responses: await Task.WhenAll(RecordTypes.Select(type => QueryAsync(Client, name, type, timeout.Token))))));
 
 				foreach (var lookup in lookups)
 				{
@@ -77,13 +77,12 @@ public sealed class DnsInventoryLookup
 					AaaaRecord ipv6 => [ipv6.Address],
 					_ => Array.Empty<IPAddress>()
 				})
-				.Distinct()
-				.ToArray();
-			var reverseLookups = await Task.WhenAll(addresses.Select(address => QueryAsync(
-				CreateReverseLookupName(address), QueryType.PTR, timeout.Token)));
+				.ToHashSet();
+			var reverseLookups = await Task.WhenAll(addresses.Select(async address =>
+				(Address: address, Response: await QueryAsync(Client, CreateReverseLookupName(address), QueryType.PTR, timeout.Token))));
 			var ptrRecords = reverseLookups
-				.Where(response => response is not null)
-				.SelectMany(response => response!.Answers)
+				.Where(lookup => lookup.Response is not null)
+				.SelectMany(lookup => lookup.Response!.Answers)
 				.ToArray();
 			records.AddRange(ptrRecords);
 
@@ -93,9 +92,22 @@ public sealed class DnsInventoryLookup
 				fields.Add(new InventoryField("Chaîne d’alias DNS (CNAME)", string.Join(" ; ", cnameChain.Distinct(StringComparer.OrdinalIgnoreCase))));
 			}
 
-			if (addresses.Length > 0)
+			if (addresses.Count > 0)
 			{
 				fields.Add(new InventoryField("Adresses IP DNS", string.Join(", ", addresses.Select(address => address.ToString()))));
+			}
+
+			foreach (var lookup in reverseLookups)
+			{
+				var ptrNames = lookup.Response?.Answers.PtrRecords()
+					.Select(record => record.PtrDomainName.ToString().TrimEnd('.'))
+					.Where(name => !string.IsNullOrWhiteSpace(name))
+					.Distinct(StringComparer.OrdinalIgnoreCase)
+					.ToArray() ?? [];
+				if (ptrNames.Length > 0)
+				{
+					fields.Add(new InventoryField($"Nom(s) DNS inverse(s) de {lookup.Address}", string.Join(", ", ptrNames)));
+				}
 			}
 
 			foreach (var group in records
@@ -115,7 +127,7 @@ public sealed class DnsInventoryLookup
 			return new InventorySourceResult("DNS", true, true, records.Count > 0,
 				records.Count == 0
 					? "Aucun enregistrement DNS trouvé pour ce hostname sur le résolveur configuré."
-					: "Enregistrements DNS du hostname et de ses cibles CNAME consultés, avec les PTR des adresses IP trouvées. La recherche interroge les types A, AAAA, CNAME, MX, TXT, SRV, NS, SOA, CAA, SSHFP, TLSA et NAPTR.",
+					: "Enregistrements DNS du hostname, des cibles CNAME et des adresses IP (PTR) collectés.",
 				fields);
 		}
 		catch (DnsResponseException)
@@ -132,11 +144,11 @@ public sealed class DnsInventoryLookup
 		}
 	}
 
-	private static async Task<IDnsQueryResponse?> QueryAsync(string name, QueryType type, CancellationToken cancellationToken)
+	private static async Task<IDnsQueryResponse?> QueryAsync(LookupClient client, string name, QueryType type, CancellationToken cancellationToken)
 	{
 		try
 		{
-			return await Client.QueryAsync(name, type, QueryClass.IN, cancellationToken);
+			return await client.QueryAsync(name, type, QueryClass.IN, cancellationToken);
 		}
 		catch (DnsResponseException)
 		{
