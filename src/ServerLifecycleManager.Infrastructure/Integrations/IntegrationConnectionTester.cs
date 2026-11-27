@@ -89,8 +89,10 @@ public sealed class IntegrationConnectionTester(
 		}
 	}
 
-	public async Task<IntegrationConnectionStatus> TestActiveDirectoryAsync(CancellationToken cancellationToken = default) =>
-		await activeDirectoryInventoryLookup.TestConnectionAsync(cancellationToken);
+	public async Task<IntegrationConnectionStatus> TestActiveDirectoryAsync(
+		ActiveDirectoryRuntimeSettings settings,
+		CancellationToken cancellationToken = default) =>
+		await activeDirectoryInventoryLookup.TestConnectionAsync(settings, cancellationToken);
 
 	public async Task<IntegrationConnectionStatus> TestVCenterAsync(CancellationToken cancellationToken = default) =>
 		await vCenterInventoryLookup.TestConnectionAsync(

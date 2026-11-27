@@ -37,7 +37,7 @@
 				<MudTabPanel Text="Active Directory">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">Active Directory — LDAP / LDAPS</MudText>
-						<MudText Typo="Typo.body2" Class="mb-4">Saisissez le serveur et la base LDAP. Le préfixe de l’URL choisit le protocole : ldaps:// pour TLS (recommandé), ldap:// pour une connexion non chiffrée. Laissez le compte vide pour utiliser l’identité Windows du processus IIS.</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Saisissez le serveur et la base LDAP. Le test utilise directement les valeurs saisies ; enregistrez-les pour les conserver. Le préfixe choisit le protocole : ldaps:// pour TLS (recommandé), ldap:// pour une connexion non chiffrée. Laissez le compte vide pour utiliser l’identité Windows du processus IIS.</MudText>
 						<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">LDAP sans TLS transmet le login, le mot de passe et les données en clair sur le réseau. N’utilisez ldap:// que sur un réseau de confiance isolé ; préférez LDAPS.</MudAlert>
 						<MudGrid Spacing="2">
 							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapServer" Label="Serveur LDAP" Placeholder="ldaps://ad.exemple.intra:636 ou ldap://ad.exemple.intra:389" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
@@ -480,7 +480,8 @@
 		_testingActiveDirectory = true;
 		try
 		{
-			_activeDirectoryResult = await ConnectionTester.TestActiveDirectoryAsync();
+			_activeDirectoryResult = await ConnectionTester.TestActiveDirectoryAsync(
+				new ActiveDirectoryRuntimeSettings(_ldapServer, _ldapSearchBaseDn, _ldapUsername, _ldapPassword));
 		}
 		finally
 		{

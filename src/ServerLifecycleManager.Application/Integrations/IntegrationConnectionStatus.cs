@@ -12,7 +12,7 @@ public interface IIntegrationConnectionTester
 
 	Task<IntegrationConnectionStatus> TestMecmAsync(CancellationToken cancellationToken = default);
 
-	Task<IntegrationConnectionStatus> TestActiveDirectoryAsync(CancellationToken cancellationToken = default);
+	Task<IntegrationConnectionStatus> TestActiveDirectoryAsync(ActiveDirectoryRuntimeSettings settings, CancellationToken cancellationToken = default);
 
 	Task<IntegrationConnectionStatus> TestVCenterAsync(CancellationToken cancellationToken = default);
 

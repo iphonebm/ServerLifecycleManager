@@ -53,9 +53,10 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		return await Task.Run(() => Search(host, port, useTls, settings.Username, settings.Password, settings.SearchBaseDn, hostname, cancellationToken), cancellationToken);
 	}
 
-	public async Task<IntegrationConnectionStatus> TestConnectionAsync(CancellationToken cancellationToken = default)
+	public async Task<IntegrationConnectionStatus> TestConnectionAsync(
+		ActiveDirectoryRuntimeSettings settings,
+		CancellationToken cancellationToken = default)
 	{
-		var settings = (await settingsManager.GetRuntimeSettingsAsync(cancellationToken)).ActiveDirectory;
 		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
 		{
 			return new IntegrationConnectionStatus("Active Directory", false,
@@ -213,6 +214,7 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		{
 			var values = entry.Attributes[attributeName]?.GetValues(typeof(string)).Cast<string>()
 				.Where(value => !string.IsNullOrWhiteSpace(value))
+				.Select(value => FormatAdValue(attributeName, value))
 				.ToArray();
 			if (values is { Length: > 0 })
 			{
@@ -221,6 +223,72 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		}
 
 		return fields;
+	}
+
+	private static string FormatAdValue(string attributeName, string value)
+	{
+		// Format timestamps based on attribute names
+		return attributeName switch
+		{
+			// GeneralizedTime format: yyyyMMddhhmmss.0Z (e.g., 20170829201555.0Z)
+			"whenCreated" or "whenChanged" => FormatGeneralizedTime(value),
+
+			// Windows FILETIME format: 100-nanosecond intervals since 1601-01-01
+			"lastLogonTimestamp" or "pwdLastSet" => FormatFiletime(value),
+
+			_ => value
+		};
+	}
+
+	private static string FormatGeneralizedTime(string value)
+	{
+		if (string.IsNullOrEmpty(value) || value.Length < 14)
+		{
+			return value;
+		}
+
+		try
+		{
+			// Parse format: yyyyMMddhhmmss.0Z
+			var year = int.Parse(value.Substring(0, 4));
+			var month = int.Parse(value.Substring(4, 2));
+			var day = int.Parse(value.Substring(6, 2));
+			var hour = int.Parse(value.Substring(8, 2));
+			var minute = int.Parse(value.Substring(10, 2));
+			var second = int.Parse(value.Substring(12, 2));
+
+			var date = new DateTime(year, month, day, hour, minute, second, DateTimeKind.Utc);
+			return date.ToString("dd/MM/yyyy HH:mm:ss");
+		}
+		catch
+		{
+			return value;
+		}
+	}
+
+	private static string FormatFiletime(string value)
+	{
+		if (string.IsNullOrEmpty(value) || !long.TryParse(value, out var filetime))
+		{
+			return value;
+		}
+
+		try
+		{
+			// FILETIME is 100-nanosecond intervals since 1601-01-01
+			// A value of 0 means the attribute was never set
+			if (filetime == 0)
+			{
+				return "Jamais";
+			}
+
+			var date = DateTime.FromFileTimeUtc(filetime);
+			return date.ToString("dd/MM/yyyy HH:mm:ss");
+		}
+		catch
+		{
+			return value;
+		}
 	}
 
 	private static string? GetAttribute(SearchResultEntry entry, string name) =>
@@ -237,12 +305,36 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		};
 		if (useSimpleBind)
 		{
-			connection.Credential = new NetworkCredential(username, password);
+			var normalizedUsername = NormalizeUsername(username);
+			connection.Credential = new NetworkCredential(normalizedUsername, password);
 		}
 		connection.SessionOptions.ProtocolVersion = 3;
 		connection.SessionOptions.SecureSocketLayer = useTls;
 		connection.SessionOptions.ReferralChasing = ReferralChasingOptions.None;
 		return connection;
+	}
+
+	private static string NormalizeUsername(string username)
+	{
+		if (string.IsNullOrWhiteSpace(username))
+		{
+			return username;
+		}
+
+		// Convert NetBIOS format (DOMAIN\username) to UPN format (username@domain.local)
+		if (username.Contains('\\'))
+		{
+			var parts = username.Split('\\');
+			if (parts.Length == 2 && !string.IsNullOrWhiteSpace(parts[0]) && !string.IsNullOrWhiteSpace(parts[1]))
+			{
+				var domain = parts[0].ToLowerInvariant();
+				var user = parts[1];
+				return $"{user}@{domain}.local";
+			}
+		}
+
+		// If already in UPN format or DN format, return as-is
+		return username;
 	}
 
 	private static bool TryParseLdapServer(string configured, out string host, out int port, out bool useTls)
