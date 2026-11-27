@@ -24,6 +24,18 @@ public sealed record ReformDraftListResult(
 	IReadOnlyList<ReformDraftSummary> Drafts,
 	string Message);
 
+public sealed record ReformDraftDetails(
+	Guid Id,
+	string CaseNumber,
+	string Hostname,
+	DateTimeOffset CreatedAtUtc,
+	ServerInventoryLookupResult Inventory);
+
+public sealed record ReformDraftDetailsResult(
+	bool IsSuccess,
+	ReformDraftDetails? Draft,
+	string Message);
+
 public sealed record ReformDraftOperationResult(bool IsSuccess, string Message);
 
 public interface IReformRequestService
@@ -33,6 +45,11 @@ public interface IReformRequestService
 		CancellationToken cancellationToken = default);
 
 	Task<ReformDraftListResult> GetMyDraftsAsync(
+		string createdBy,
+		CancellationToken cancellationToken = default);
+
+	Task<ReformDraftDetailsResult> GetMyDraftDetailsAsync(
+		Guid requestId,
 		string createdBy,
 		CancellationToken cancellationToken = default);
 

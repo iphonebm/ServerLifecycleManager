@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using ServerLifecycleManager.Application.Integrations
 @using ServerLifecycleManager.Application.Reforms
 @inject IReformRequestService ReformRequestService
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -47,21 +48,51 @@
 								<MudText Typo="Typo.body2">Hostname : @draft.Hostname</MudText>
 								<MudText Typo="Typo.caption">Enregistré le @draft.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudText>
 							</div>
-							@if (_confirmDeleteId == draft.Id)
-							{
-								<div class="admin-actions">
+							<div class="admin-actions">
+								<MudButton Variant="Variant.Outlined" Color="Color.Primary" StartIcon="@Icons.Material.Filled.Visibility" Disabled="_loadingDetailsId.HasValue" OnClick="() => ToggleDetailsAsync(draft.Id)">
+									@(_loadingDetailsId == draft.Id ? "Chargement…" : _draftDetails.ContainsKey(draft.Id) ? "Masquer les informations" : "Voir les informations")
+								</MudButton>
+								@if (_confirmDeleteId == draft.Id)
+								{
 									<MudText Typo="Typo.body2">Confirmer la suppression ?</MudText>
 									<MudButton Variant="Variant.Filled" Color="Color.Error" Disabled="_deletingId.HasValue" OnClick="() => DeleteDraftAsync(draft.Id)">
 										@(_deletingId == draft.Id ? "Suppression…" : "Supprimer définitivement")
 									</MudButton>
 									<MudButton Variant="Variant.Text" Disabled="_deletingId.HasValue" OnClick="CancelDelete">Annuler</MudButton>
-								</div>
-							}
-							else
-							{
-								<MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteOutline" OnClick="() => RequestDelete(draft.Id)">Supprimer</MudButton>
-							}
+								}
+								else
+								{
+									<MudButton Variant="Variant.Outlined" Color="Color.Error" StartIcon="@Icons.Material.Filled.DeleteOutline" OnClick="() => RequestDelete(draft.Id)">Supprimer</MudButton>
+								}
+							</div>
 						</div>
+						@if (GetDetails(draft.Id) is { } detailsResult)
+						{
+							@if (!detailsResult.IsSuccess)
+							{
+								<MudAlert Severity="Severity.Error" Class="mt-4">@detailsResult.Message</MudAlert>
+							}
+							else if (detailsResult.Draft is { } details)
+							{
+								<MudDivider Class="my-4" />
+								<MudText Typo="Typo.subtitle1">Informations enregistrées</MudText>
+								<MudText Typo="Typo.body2" Class="mb-3">Collecte de l’inventaire : @details.Inventory.CollectedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudText>
+								@if (details.Inventory.Persistence is { } persistence)
+								{
+									<MudAlert Severity="@(persistence.IsPersisted ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-3">@persistence.Message</MudAlert>
+								}
+								@if (GetMatchedSources(details.Inventory).Count > 0)
+								{
+									<MudText Typo="Typo.body2" Class="mb-3"><strong>Cible retrouvée dans :</strong> @string.Join(", ", GetMatchedSources(details.Inventory))</MudText>
+								}
+								<MudGrid Spacing="2" Class="mt-2">
+									@foreach (var source in GetInventorySources(details.Inventory))
+									{
+										<MudItem xs="12" md="6" @key="source.SourceName"><InventorySourcePanel Result="source" /></MudItem>
+									}
+								</MudGrid>
+							}
+						}
 					</MudPaper>
 				</MudItem>
 			}
@@ -73,8 +104,10 @@
 	private bool _isLoading;
 	private Guid? _confirmDeleteId;
 	private Guid? _deletingId;
+	private Guid? _loadingDetailsId;
 	private ReformDraftListResult? _draftsResult;
 	private ReformDraftOperationResult? _deleteResult;
+	private readonly Dictionary<Guid, ReformDraftDetailsResult> _draftDetails = [];
 
 	protected override Task OnInitializedAsync() => LoadDraftsAsync();
 
@@ -102,6 +135,36 @@
 	}
 
 	private void CancelDelete() => _confirmDeleteId = null;
+
+	private async Task ToggleDetailsAsync(Guid requestId)
+	{
+		if (_draftDetails.Remove(requestId))
+		{
+			return;
+		}
+
+		_loadingDetailsId = requestId;
+		try
+		{
+			var authenticationState = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			var userName = authenticationState.User.Identity?.Name;
+			_draftDetails[requestId] = string.IsNullOrWhiteSpace(userName)
+				? new ReformDraftDetailsResult(false, null, "Impossible d’identifier l’utilisateur connecté.")
+				: await ReformRequestService.GetMyDraftDetailsAsync(requestId, userName);
+		}
+		finally
+		{
+			_loadingDetailsId = null;
+		}
+	}
+
+	private ReformDraftDetailsResult? GetDetails(Guid requestId) => _draftDetails.GetValueOrDefault(requestId);
+
+	private static IReadOnlyList<InventorySourceResult> GetInventorySources(ServerInventoryLookupResult inventory) =>
+		[inventory.Glpi, inventory.Mecm, inventory.ActiveDirectory, inventory.Dns, inventory.VCenter, inventory.Nutanix];
+
+	private static IReadOnlyList<string> GetMatchedSources(ServerInventoryLookupResult inventory) =>
+		GetInventorySources(inventory).Where(source => source.IsFound).Select(source => source.SourceName).ToArray();
 
 	private async Task DeleteDraftAsync(Guid requestId)
 	{

@@ -4,6 +4,7 @@ using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using ServerLifecycleManager.Application.Integrations;
 using ServerLifecycleManager.Application.Reforms;
 
 namespace ServerLifecycleManager.Infrastructure.Persistence;
@@ -127,6 +128,54 @@ public sealed class ReformRequestService(
 		{
 			logger.LogWarning("Reform drafts could not be loaded due to SQL error {ErrorNumber}.", exception.Number);
 			return new ReformDraftListResult(false, [], "Impossible de charger les brouillons. Vérifiez la connexion SQL et l’état du schéma.");
+		}
+	}
+
+	public async Task<ReformDraftDetailsResult> GetMyDraftDetailsAsync(
+		Guid requestId,
+		string createdBy,
+		CancellationToken cancellationToken = default)
+	{
+		if (requestId == Guid.Empty || string.IsNullOrWhiteSpace(createdBy) || createdBy.Trim().Length > 256)
+		{
+			return new ReformDraftDetailsResult(false, null, "La demande de consultation est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new ReformDraftDetailsResult(false, null, "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			var userName = createdBy.Trim();
+			var draft = await dbContext.ReformRequests.AsNoTracking().SingleOrDefaultAsync(
+				request => request.Id == requestId && request.Status == "Brouillon" && request.CreatedBy == userName,
+				cancellationToken);
+			if (draft is null)
+			{
+				return new ReformDraftDetailsResult(false, null, "Ce brouillon est introuvable ou ne vous appartient pas.");
+			}
+
+			var inventory = JsonSerializer.Deserialize<ServerInventoryLookupResult>(draft.EnrichmentSnapshotJson, SnapshotJsonOptions);
+			if (inventory is null)
+			{
+				return new ReformDraftDetailsResult(false, null, "L’instantané d’inventaire de ce brouillon est vide ou invalide.");
+			}
+
+			return new ReformDraftDetailsResult(true,
+				new ReformDraftDetails(draft.Id, draft.CaseNumber, draft.Hostname, draft.CreatedAtUtc, inventory),
+				string.Empty);
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Reform draft {RequestId} details could not be loaded due to SQL error {ErrorNumber}.", requestId, exception.Number);
+			return new ReformDraftDetailsResult(false, null, "Impossible de charger les informations du brouillon. Vérifiez la connexion SQL.");
+		}
+		catch (JsonException exception)
+		{
+			logger.LogError("Reform draft {RequestId} contains an invalid inventory snapshot: {ErrorMessage}", requestId, exception.Message);
+			return new ReformDraftDetailsResult(false, null, "L’instantané d’inventaire de ce brouillon est endommagé et ne peut pas être affiché.");
 		}
 	}
 
