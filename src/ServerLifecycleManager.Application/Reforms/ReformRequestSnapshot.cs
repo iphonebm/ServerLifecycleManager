@@ -19,6 +19,18 @@ public sealed record ReformDraftSummary(
 	string Hostname,
 	DateTimeOffset CreatedAtUtc);
 
+public sealed record RecentReformRequest(
+	Guid Id,
+	string CaseNumber,
+	string Hostname,
+	string Status,
+	DateTimeOffset CreatedAtUtc);
+
+public sealed record RecentReformRequestsResult(
+	bool IsSuccess,
+	IReadOnlyList<RecentReformRequest> Requests,
+	string Message);
+
 public sealed record ReformDraftListResult(
 	bool IsSuccess,
 	IReadOnlyList<ReformDraftSummary> Drafts,
@@ -51,6 +63,10 @@ public interface IReformRequestService
 	Task<ReformDraftDetailsResult> GetMyDraftDetailsAsync(
 		Guid requestId,
 		string createdBy,
+		CancellationToken cancellationToken = default);
+
+	Task<RecentReformRequestsResult> GetRecentRequestsAsync(
+		int count = 10,
 		CancellationToken cancellationToken = default);
 
 	Task<ReformDraftOperationResult> DeleteDraftAsync(

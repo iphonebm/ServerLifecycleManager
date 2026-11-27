@@ -1,6 +1,8 @@
 ﻿@page "/"
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
+@using ServerLifecycleManager.Application.Reforms
+@inject IReformRequestService ReformRequestService
 
 <PageTitle>Tableau de bord — Gestion des réformes</PageTitle>
 
@@ -48,24 +50,53 @@
 
         <section class="dashboard-requests" aria-labelledby="recent-requests-title">
             <MudText Typo="Typo.h6" id="recent-requests-title">Dernières demandes</MudText>
+            @if (_recentRequestsResult is { IsSuccess: false })
+            {
+                <MudAlert Severity="Severity.Error" Class="mt-3">@_recentRequestsResult.Message</MudAlert>
+            }
             <div class="dashboard-table-wrapper">
                 <table class="dashboard-table">
                     <thead>
                         <tr>
-                            <th scope="col">Référence</th>
+                            <th scope="col">N° de dossier</th>
                             <th scope="col">Serveur</th>
                             <th scope="col">Statut</th>
+                            <th scope="col">Créée le</th>
                         </tr>
                     </thead>
                     <tbody>
-                        <tr>
-                            <td colspan="3" class="dashboard-empty-state">
-                                Les demandes apparaîtront ici lorsque l’inventaire et le workflow seront connectés.
-                            </td>
-                        </tr>
+                        @if (_recentRequestsResult is { IsSuccess: true, Requests.Count: > 0 })
+                        {
+                            @foreach (var request in _recentRequestsResult.Requests)
+                            {
+                                <tr @key="request.Id">
+                                    <td>@request.CaseNumber</td>
+                                    <td>@request.Hostname</td>
+                                    <td>@request.Status</td>
+                                    <td>@request.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
+                                </tr>
+                            }
+                        }
+                        else if (_recentRequestsResult is { IsSuccess: true, Requests.Count: 0 })
+                        {
+                            <tr><td colspan="4" class="dashboard-empty-state">Aucune demande n’a encore été enregistrée.</td></tr>
+                        }
+                        else if (_recentRequestsResult is null)
+                        {
+                            <tr><td colspan="4" class="dashboard-empty-state">Chargement des dernières demandes…</td></tr>
+                        }
                     </tbody>
                 </table>
             </div>
         </section>
     </MudContainer>
 </div>
+
+@code {
+    private RecentReformRequestsResult? _recentRequestsResult;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _recentRequestsResult = await ReformRequestService.GetRecentRequestsAsync();
+    }
+}

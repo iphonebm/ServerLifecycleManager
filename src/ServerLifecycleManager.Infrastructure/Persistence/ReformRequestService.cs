@@ -179,6 +179,41 @@ public sealed class ReformRequestService(
 		}
 	}
 
+	public async Task<RecentReformRequestsResult> GetRecentRequestsAsync(
+		int count = 10,
+		CancellationToken cancellationToken = default)
+	{
+		if (count is < 1 or > 100)
+		{
+			return new RecentReformRequestsResult(false, [], "Le nombre de demandes demandé est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new RecentReformRequestsResult(false, [], "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			var requests = await dbContext.ReformRequests.AsNoTracking()
+				.OrderByDescending(request => request.CreatedAtUtc)
+				.Take(count)
+				.Select(request => new RecentReformRequest(
+					request.Id,
+					request.CaseNumber,
+					request.Hostname,
+					request.Status,
+					request.CreatedAtUtc))
+				.ToListAsync(cancellationToken);
+			return new RecentReformRequestsResult(true, requests, string.Empty);
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Recent reform requests could not be loaded due to SQL error {ErrorNumber}.", exception.Number);
+			return new RecentReformRequestsResult(false, [], "Impossible de charger les dernières demandes. Vérifiez la connexion SQL et l’état du schéma.");
+		}
+	}
+
 	public async Task<ReformDraftOperationResult> DeleteDraftAsync(
 		Guid requestId,
 		string createdBy,
