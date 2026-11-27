@@ -4,6 +4,8 @@ public sealed record GlpiRuntimeSettings(string BaseUrl, string ClientId, string
 
 public sealed record MecmRuntimeSettings(string AdminServiceUrl);
 
+public sealed record ActiveDirectoryRuntimeSettings(string LdapServer, string SearchBaseDn);
+
 public sealed record VCenterRuntimeSettings(string BaseUrl, string Username, string Password);
 
 public sealed record NutanixRuntimeSettings(string BaseUrl, string Username, string Password);
@@ -11,6 +13,7 @@ public sealed record NutanixRuntimeSettings(string BaseUrl, string Username, str
 public sealed record IntegrationRuntimeSettings(
 	GlpiRuntimeSettings Glpi,
 	MecmRuntimeSettings Mecm,
+	ActiveDirectoryRuntimeSettings ActiveDirectory,
 	VCenterRuntimeSettings VCenter,
 	NutanixRuntimeSettings Nutanix);
 
@@ -23,6 +26,8 @@ public sealed record GlpiConnectorAdminSettings(
 
 public sealed record MecmConnectorAdminSettings(string AdminServiceUrl);
 
+public sealed record ActiveDirectoryConnectorAdminSettings(string LdapServer, string SearchBaseDn);
+
 public sealed record VCenterConnectorAdminSettings(string BaseUrl, string Username, bool HasPassword);
 
 public sealed record NutanixConnectorAdminSettings(string BaseUrl, string Username, bool HasPassword);
@@ -30,6 +35,7 @@ public sealed record NutanixConnectorAdminSettings(string BaseUrl, string Userna
 public sealed record IntegrationConnectorsAdminSettings(
 	GlpiConnectorAdminSettings Glpi,
 	MecmConnectorAdminSettings Mecm,
+	ActiveDirectoryConnectorAdminSettings ActiveDirectory,
 	VCenterConnectorAdminSettings VCenter,
 	NutanixConnectorAdminSettings Nutanix,
 	bool CanSaveToDatabase,
@@ -47,6 +53,8 @@ public interface IIntegrationConnectorSettingsManager
 	Task<IntegrationConnectorSettingsResult> SaveGlpiAsync(GlpiRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default);
 
 	Task<IntegrationConnectorSettingsResult> SaveMecmAsync(MecmRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default);
+
+	Task<IntegrationConnectorSettingsResult> SaveActiveDirectoryAsync(ActiveDirectoryRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default);
 
 	Task<IntegrationConnectorSettingsResult> SaveVCenterAsync(VCenterRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default);
 

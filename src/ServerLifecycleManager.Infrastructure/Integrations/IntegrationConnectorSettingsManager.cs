@@ -20,6 +20,7 @@ public sealed class IntegrationConnectorSettingsManager(
 {
 	private const string GlpiKey = "GLPI";
 	private const string MecmKey = "MECM";
+	private const string ActiveDirectoryKey = "ActiveDirectory";
 	private const string VCenterKey = "vCenter";
 	private const string NutanixKey = "Nutanix";
 	private readonly IntegrationOptions _fallback = fallbackOptions.Value;
@@ -65,6 +66,7 @@ public sealed class IntegrationConnectorSettingsManager(
 					HasSecret(stored, GlpiKey, "clientSecret", _fallback.Glpi.ClientSecret),
 					HasSecret(stored, GlpiKey, "password", _fallback.Glpi.Password)),
 				new MecmConnectorAdminSettings(runtime.Mecm.AdminServiceUrl),
+				new ActiveDirectoryConnectorAdminSettings(runtime.ActiveDirectory.LdapServer, runtime.ActiveDirectory.SearchBaseDn),
 				new VCenterConnectorAdminSettings(runtime.VCenter.BaseUrl, runtime.VCenter.Username,
 					HasSecret(stored, VCenterKey, "password", _fallback.VCenter.Password)),
 				new NutanixConnectorAdminSettings(runtime.Nutanix.BaseUrl, runtime.Nutanix.Username,
@@ -118,6 +120,21 @@ public sealed class IntegrationConnectorSettingsManager(
 		}
 
 		return SaveAsync(MecmKey, settings.AdminServiceUrl, string.Empty, string.Empty, null, modifiedBy, cancellationToken);
+	}
+
+	public Task<IntegrationConnectorSettingsResult> SaveActiveDirectoryAsync(ActiveDirectoryRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
+	{
+		if (!TryValidateLdapsEndpoint(settings.LdapServer, out var error)
+			|| string.IsNullOrWhiteSpace(settings.SearchBaseDn)
+			|| settings.SearchBaseDn.Trim().Length > 2048
+			|| string.IsNullOrWhiteSpace(modifiedBy)
+			|| modifiedBy.Trim().Length > 256)
+		{
+			return Task.FromResult(new IntegrationConnectorSettingsResult(false,
+				error ?? "Saisissez une URL LDAPS valide, une base de recherche LDAP et une identité administrateur valide."));
+		}
+
+		return SaveAsync(ActiveDirectoryKey, settings.LdapServer, settings.SearchBaseDn, string.Empty, null, modifiedBy, cancellationToken);
 	}
 
 	public Task<IntegrationConnectorSettingsResult> SaveVCenterAsync(VCenterRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
@@ -264,6 +281,9 @@ public sealed class IntegrationConnectorSettingsManager(
 				GetValue(stored, GlpiKey, entity => entity.Username, _fallback.Glpi.Username),
 				glpiCredentials.GetValueOrDefault("password") ?? _fallback.Glpi.Password),
 			new MecmRuntimeSettings(GetValue(stored, MecmKey, entity => entity.BaseUrl, _fallback.Mecm.AdminServiceUrl)),
+			new ActiveDirectoryRuntimeSettings(
+				GetValue(stored, ActiveDirectoryKey, entity => entity.BaseUrl, _fallback.ActiveDirectory.LdapServer),
+				GetValue(stored, ActiveDirectoryKey, entity => entity.ClientId, _fallback.ActiveDirectory.SearchBaseDn)),
 			new VCenterRuntimeSettings(
 				GetValue(stored, VCenterKey, entity => entity.BaseUrl, _fallback.VCenter.BaseUrl),
 				GetValue(stored, VCenterKey, entity => entity.Username, _fallback.VCenter.Username),
@@ -277,6 +297,7 @@ public sealed class IntegrationConnectorSettingsManager(
 	private IntegrationRuntimeSettings FromFallbackOptions() => new(
 		new GlpiRuntimeSettings(_fallback.Glpi.BaseUrl, _fallback.Glpi.ClientId, _fallback.Glpi.ClientSecret, _fallback.Glpi.Username, _fallback.Glpi.Password),
 		new MecmRuntimeSettings(_fallback.Mecm.AdminServiceUrl),
+		new ActiveDirectoryRuntimeSettings(_fallback.ActiveDirectory.LdapServer, _fallback.ActiveDirectory.SearchBaseDn),
 		new VCenterRuntimeSettings(_fallback.VCenter.BaseUrl, _fallback.VCenter.Username, _fallback.VCenter.Password),
 		new NutanixRuntimeSettings(_fallback.Nutanix.BaseUrl, _fallback.Nutanix.Username, _fallback.Nutanix.Password));
 
@@ -309,6 +330,25 @@ public sealed class IntegrationConnectorSettingsManager(
 		string fallback) =>
 		!string.IsNullOrWhiteSpace(GetCredentials(stored, key).GetValueOrDefault(credentialName))
 		|| !string.IsNullOrWhiteSpace(fallback);
+
+	private static bool TryValidateLdapsEndpoint(string endpoint, out string? error)
+	{
+		if (string.IsNullOrWhiteSpace(endpoint)
+			|| endpoint.Trim().Length > 500
+			|| !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
+			|| !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase)
+			|| !string.IsNullOrEmpty(uri.UserInfo)
+			|| !string.IsNullOrEmpty(uri.Query)
+			|| !string.IsNullOrEmpty(uri.Fragment)
+			|| uri.AbsolutePath != "/")
+		{
+			error = "Le serveur LDAP doit être une URL LDAPS valide, par exemple ldaps://ad.exemple.intra:636 (sans identifiants ni chemin).";
+			return false;
+		}
+
+		error = null;
+		return true;
+	}
 
 	private static bool TryValidateEndpoint(string endpoint, string connectorName, string modifiedBy, out string? error)
 	{

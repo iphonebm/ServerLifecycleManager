@@ -16,6 +16,7 @@ public sealed class IntegrationConnectionTester(
 	IHttpClientFactory httpClientFactory,
 	IIntegrationConnectorSettingsManager connectorSettingsManager,
 	IConfiguration configuration,
+	ActiveDirectoryInventoryLookup activeDirectoryInventoryLookup,
 	VCenterInventoryLookup vCenterInventoryLookup,
 	NutanixInventoryLookup nutanixInventoryLookup,
 	ILogger<IntegrationConnectionTester> logger) : IIntegrationConnectionTester
@@ -87,6 +88,9 @@ public sealed class IntegrationConnectionTester(
 			return Failure("GLPI", "La réponse OAuth2 de GLPI est invalide.");
 		}
 	}
+
+	public async Task<IntegrationConnectionStatus> TestActiveDirectoryAsync(CancellationToken cancellationToken = default) =>
+		await activeDirectoryInventoryLookup.TestConnectionAsync(cancellationToken);
 
 	public async Task<IntegrationConnectionStatus> TestVCenterAsync(CancellationToken cancellationToken = default) =>
 		await vCenterInventoryLookup.TestConnectionAsync(

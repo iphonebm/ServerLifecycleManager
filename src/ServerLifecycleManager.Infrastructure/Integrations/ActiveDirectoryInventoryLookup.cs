@@ -1,12 +1,11 @@
 using System.DirectoryServices.Protocols;
 using System.Net;
 using System.Text;
-using Microsoft.Extensions.Options;
 using ServerLifecycleManager.Application.Integrations;
 
 namespace ServerLifecycleManager.Infrastructure.Integrations;
 
-public sealed class ActiveDirectoryInventoryLookup(IOptions<IntegrationOptions> options)
+public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettingsManager settingsManager)
 {
 	private static readonly IReadOnlyDictionary<string, string> FieldNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 	{
@@ -30,39 +29,89 @@ public sealed class ActiveDirectoryInventoryLookup(IOptions<IntegrationOptions> 
 		["servicePrincipalName"] = "SPN"
 	};
 
-	private readonly ActiveDirectoryOptions _settings = options.Value.ActiveDirectory;
-
-	public Task<InventorySourceResult> LookupAsync(string hostname, CancellationToken cancellationToken = default)
+	public async Task<InventorySourceResult> LookupAsync(string hostname, CancellationToken cancellationToken = default)
 	{
-		if (string.IsNullOrWhiteSpace(_settings.LdapServer) || string.IsNullOrWhiteSpace(_settings.SearchBaseDn))
+		var settings = (await settingsManager.GetRuntimeSettingsAsync(cancellationToken)).ActiveDirectory;
+		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
 		{
-			return Task.FromResult(new InventorySourceResult("Active Directory", false, false, false,
-				"Configurez le serveur LDAPS et la base de recherche LDAP dans la configuration de l’hôte.", []));
+			return new InventorySourceResult("Active Directory", false, false, false,
+				"Configurez le serveur LDAPS et la base de recherche LDAP dans Administration > Connecteurs > Active Directory.", []);
 		}
 
-		if (!TryParseLdapServer(_settings.LdapServer, out var host, out var port))
+		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port))
 		{
-			return Task.FromResult(new InventorySourceResult("Active Directory", false, false, false,
-				"Le serveur Active Directory doit être une URL LDAPS valide.", []));
+			return new InventorySourceResult("Active Directory", false, false, false,
+				"Le serveur Active Directory doit être une URL LDAPS valide.", []);
 		}
 
-		return Task.Run(() => Search(host, port, hostname, cancellationToken), cancellationToken);
+		return await Task.Run(() => Search(host, port, settings.SearchBaseDn, hostname, cancellationToken), cancellationToken);
 	}
 
-	private InventorySourceResult Search(string host, int port, string hostname, CancellationToken cancellationToken)
+	public async Task<IntegrationConnectionStatus> TestConnectionAsync(CancellationToken cancellationToken = default)
+	{
+		var settings = (await settingsManager.GetRuntimeSettingsAsync(cancellationToken)).ActiveDirectory;
+		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"Renseignez le serveur LDAPS et la base de recherche LDAP avant le test.", DateTimeOffset.UtcNow);
+		}
+
+		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port))
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"Le serveur doit être une URL LDAPS valide, par exemple ldaps://ad.exemple.intra:636.", DateTimeOffset.UtcNow);
+		}
+
+		try
+		{
+			await Task.Run(() =>
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				using var connection = CreateConnection(host, port);
+				connection.Bind();
+				var request = new SearchRequest(settings.SearchBaseDn, "(objectClass=*)", SearchScope.Base, "distinguishedName")
+				{
+					SizeLimit = 1,
+					TimeLimit = TimeSpan.FromSeconds(10)
+				};
+				_ = connection.SendRequest(request);
+				cancellationToken.ThrowIfCancellationRequested();
+			}, cancellationToken);
+			return new IntegrationConnectionStatus("Active Directory", true,
+				"Connexion LDAPS et accès en lecture à la base de recherche vérifiés avec l’identité Windows du processus.", DateTimeOffset.UtcNow);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (LdapException)
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"Connexion LDAPS ou authentification refusée. Vérifiez le réseau, le certificat, les droits de l’identité IIS et la base LDAP.", DateTimeOffset.UtcNow);
+		}
+		catch (DirectoryOperationException)
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"La base de recherche LDAP est inaccessible ou l’identité Windows ne dispose pas des droits de lecture.", DateTimeOffset.UtcNow);
+		}
+		catch (ArgumentException)
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"La base de recherche LDAP n’est pas un DN valide. Exemple : OU=Serveurs,DC=exemple,DC=intra.", DateTimeOffset.UtcNow);
+		}
+		catch (OperationCanceledException)
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"Le délai de connexion LDAPS est dépassé.", DateTimeOffset.UtcNow);
+		}
+	}
+
+	private InventorySourceResult Search(string host, int port, string searchBaseDn, string hostname, CancellationToken cancellationToken)
 	{
 		try
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			var identifier = new LdapDirectoryIdentifier(host, port, fullyQualifiedDnsHostName: true, connectionless: false);
-			using var connection = new LdapConnection(identifier)
-			{
-				AuthType = AuthType.Negotiate,
-				Timeout = TimeSpan.FromSeconds(12)
-			};
-			connection.SessionOptions.ProtocolVersion = 3;
-			connection.SessionOptions.SecureSocketLayer = true;
-			connection.SessionOptions.ReferralChasing = ReferralChasingOptions.None;
+			using var connection = CreateConnection(host, port);
 			connection.Bind();
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -71,7 +120,7 @@ public sealed class ActiveDirectoryInventoryLookup(IOptions<IntegrationOptions> 
 			var escapedFqdn = EscapeLdapFilter(hostname.TrimEnd('.'));
 			var filter = $"(&(objectCategory=computer)(|(sAMAccountName={escapedName}$)(dNSHostName={escapedFqdn})))";
 			var request = new SearchRequest(
-				_settings.SearchBaseDn,
+				searchBaseDn,
 				filter,
 				SearchScope.Subtree,
 				FieldNames.Keys.ToArray())
@@ -146,6 +195,20 @@ public sealed class ActiveDirectoryInventoryLookup(IOptions<IntegrationOptions> 
 
 	private static string? GetAttribute(SearchResultEntry entry, string name) =>
 		entry.Attributes[name]?.GetValues(typeof(string)).Cast<string>().FirstOrDefault();
+
+	private static LdapConnection CreateConnection(string host, int port)
+	{
+		var identifier = new LdapDirectoryIdentifier(host, port, fullyQualifiedDnsHostName: true, connectionless: false);
+		var connection = new LdapConnection(identifier)
+		{
+			AuthType = AuthType.Negotiate,
+			Timeout = TimeSpan.FromSeconds(12)
+		};
+		connection.SessionOptions.ProtocolVersion = 3;
+		connection.SessionOptions.SecureSocketLayer = true;
+		connection.SessionOptions.ReferralChasing = ReferralChasingOptions.None;
+		return connection;
+	}
 
 	private static bool TryParseLdapServer(string configured, out string host, out int port)
 	{

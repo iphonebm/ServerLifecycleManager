@@ -34,9 +34,9 @@ dotnet run --project .\src\ServerLifecycleManager.Web\ServerLifecycleManager.Web
 
 L’adresse correspondante est <http://localhost:5166/>.
 
-## Connecteurs GLPI, MECM, vCenter et Nutanix
+## Connecteurs d’inventaire
 
-La page `/administration` présente GLPI, MECM, VMware vCenter et Nutanix dans des onglets dédiés permettant de configurer, enregistrer et tester chaque connecteur en lecture seule. Hors environnement `Development`, son accès est réservé aux membres du groupe Windows/AD `SRVREF_ADMIN`. Les paramètres non secrets sont stockés dans `IntegrationConnectorConfigurations` ; les secrets saisis sont protégés avec ASP.NET Core Data Protection, jamais réaffichés et conservés lorsqu’un champ secret est laissé vide. Les paramètres existants de l’hôte restent utilisables comme valeurs de repli. Il faut appliquer les migrations SQL dans l’onglet Base de données avant de sauvegarder les réglages. Le secret SMTP est également chiffré avant son stockage dans SQL Server et n’est jamais relu dans l’interface.
+La page `/administration` présente Active Directory, GLPI, MECM, VMware vCenter et Nutanix dans des onglets dédiés permettant de configurer, enregistrer et tester chaque connecteur en lecture seule. Hors environnement `Development`, son accès est réservé aux membres du groupe Windows/AD `SRVREF_ADMIN`. Les paramètres non secrets sont stockés dans `IntegrationConnectorConfigurations` ; les secrets saisis sont protégés avec ASP.NET Core Data Protection, jamais réaffichés et conservés lorsqu’un champ secret est laissé vide. Les paramètres existants de l’hôte restent utilisables comme valeurs de repli. Il faut appliquer les migrations SQL dans l’onglet Base de données avant de sauvegarder les réglages. Le secret SMTP est également chiffré avant son stockage dans SQL Server et n’est jamais relu dans l’interface.
 
 Dans `src/ServerLifecycleManager.Web/appsettings.json` ou via les variables d’environnement, renseignez les paramètres non secrets :
 
@@ -52,7 +52,7 @@ Dans `src/ServerLifecycleManager.Web/appsettings.json` ou via les variables d’
 - `Integrations:Nutanix:Username` : compte de service Prism Central avec les seuls droits de lecture des machines virtuelles.
 - `Integrations:Nutanix:Password` : mot de passe fourni via un gestionnaire de secrets ou la variable d’environnement protégée `Integrations__Nutanix__Password`. Vous pouvez également configurer l’URL, le compte et le mot de passe dans l’onglet Nutanix de l’administration.
 
-La recherche AD utilise l’identité Windows du processus (en IIS, l’identité du pool) avec Negotiate et valide le certificat LDAPS. Aucun mot de passe AD n’est stocké dans l’application. Exemple de variables d’environnement : `Integrations__ActiveDirectory__LdapServer` et `Integrations__ActiveDirectory__SearchBaseDn`.
+Configurez Active Directory depuis l’onglet correspondant de `/administration` en renseignant l’URL LDAPS (par exemple `ldaps://dc01.exemple.intra:636`) et la base de recherche LDAP (par exemple `OU=Serveurs,DC=exemple,DC=intra`), puis enregistrez et testez la connexion. La recherche utilise l’identité Windows du processus (en IIS, l’identité du pool) avec Negotiate et valide le certificat LDAPS ; aucun mot de passe AD n’est stocké. Les valeurs d’hôte `Integrations__ActiveDirectory__LdapServer` et `Integrations__ActiveDirectory__SearchBaseDn` restent disponibles comme repli.
 
 Pour vCenter, configurez l’URL HTTPS, le compte de service et le mot de passe dans l’onglet VMware vCenter, ou renseignez les options de l’hôte (`Integrations:VCenter:BaseUrl`, `Username` et `Password`). Accordez à ce compte uniquement les privilèges vCenter nécessaires à la lecture des machines virtuelles ; le connecteur interroge l’API REST moderne et utilise l’API de session historique si nécessaire. Le certificat HTTPS doit être approuvé par le serveur applicatif.
 

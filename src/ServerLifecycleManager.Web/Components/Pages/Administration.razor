@@ -3,7 +3,6 @@
 @using System.Net.Mail
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
-@using Microsoft.Extensions.Options
 @using ServerLifecycleManager.Application.Database
 @using ServerLifecycleManager.Application.Email
 @using ServerLifecycleManager.Application.Integrations
@@ -11,7 +10,6 @@
 @using ServerLifecycleManager.Web.Security
 @inject IIntegrationConnectionTester ConnectionTester
 @inject IIntegrationConnectorSettingsManager ConnectorSettingsManager
-@inject IOptions<IntegrationOptions> IntegrationOptions
 @inject ISmtpGatewaySettingsManager SmtpSettingsManager
 @inject IDatabaseSchemaManager DatabaseSchemaManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
@@ -35,8 +33,23 @@
 			{
 				<MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">@_connectorSettings.Message</MudAlert>
 			}
-			<MudAlert Severity="@(_activeDirectoryConfigured ? Severity.Success : Severity.Warning)" Dense="true" Class="mb-4">Active Directory : @(_activeDirectoryConfigured ? $"LDAPS configuré sur {IntegrationOptions.Value.ActiveDirectory.LdapServer}" : "non configuré — renseignez LdapServer et SearchBaseDn dans Integrations:ActiveDirectory"). DNS et Active Directory restent configurés dans l’hôte.</MudAlert>
 			<MudTabs Rounded="true" Border="true" Elevation="0" TabPanelsClass="pa-4">
+				<MudTabPanel Text="Active Directory">
+					<MudPaper Class="admin-card pa-5" Elevation="0">
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">Active Directory — LDAP sécurisé (LDAPS)</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">La recherche utilise l’identité Windows du processus (pool IIS), sans mot de passe AD stocké. Saisissez l’URL LDAPS et la base LDAP à parcourir ; le certificat du contrôleur doit être approuvé par le serveur applicatif.</MudText>
+						<MudGrid Spacing="2">
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapServer" Label="Serveur LDAP (URL LDAPS)" Placeholder="ldaps://ad.exemple.intra:636" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapSearchBaseDn" Label="Base de recherche (Search Base DN)" Placeholder="OU=Serveurs,DC=exemple,DC=intra" Variant="Variant.Outlined" MaxLength="2048" Required="true" /></MudItem>
+						</MudGrid>
+						<div class="admin-actions mt-4">
+							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingActiveDirectory || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveActiveDirectorySettingsAsync">@(_savingActiveDirectory ? "Enregistrement…" : "Enregistrer Active Directory")</MudButton>
+							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingActiveDirectory" OnClick="TestActiveDirectoryAsync">@(_testingActiveDirectory ? "Test en cours…" : "Tester LDAP")</MudButton>
+						</div>
+						@if (_activeDirectorySaveResult is not null) { <MudAlert Severity="@(_activeDirectorySaveResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_activeDirectorySaveResult.Message</MudAlert> }
+						@if (_activeDirectoryResult is not null) { <MudAlert Severity="@(_activeDirectoryResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-3">@_activeDirectoryResult.Message — @_activeDirectoryResult.CheckedAt.ToLocalTime().ToString("g")</MudAlert> }
+					</MudPaper>
+				</MudTabPanel>
 				<MudTabPanel Text="GLPI">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">GLPI — API REST OAuth2</MudText>
@@ -223,12 +236,14 @@
 	private bool _testingMecm;
 	private bool _testingVCenter;
 	private bool _testingNutanix;
+	private bool _testingActiveDirectory;
 	private bool _testingSqlServer;
 	private bool _updatingSchema;
 	private bool _savingGlpi;
 	private bool _savingMecm;
 	private bool _savingVCenter;
 	private bool _savingNutanix;
+	private bool _savingActiveDirectory;
 	private bool _savingSmtp;
 	private bool _sendingTestEmail;
 	private string _testRecipient = string.Empty;
@@ -246,11 +261,13 @@
 	private IntegrationConnectionStatus? _mecmResult;
 	private IntegrationConnectionStatus? _vCenterResult;
 	private IntegrationConnectionStatus? _nutanixResult;
+	private IntegrationConnectionStatus? _activeDirectoryResult;
 	private IntegrationConnectorSettingsResult? _connectorLoadResult;
 	private IntegrationConnectorSettingsResult? _glpiSaveResult;
 	private IntegrationConnectorSettingsResult? _mecmSaveResult;
 	private IntegrationConnectorSettingsResult? _vCenterSaveResult;
 	private IntegrationConnectorSettingsResult? _nutanixSaveResult;
+	private IntegrationConnectorSettingsResult? _activeDirectorySaveResult;
 	private IntegrationConnectorsAdminSettings? _connectorSettings;
 	private string _glpiBaseUrl = string.Empty;
 	private string _glpiClientId = string.Empty;
@@ -258,6 +275,8 @@
 	private string _glpiUsername = string.Empty;
 	private string _glpiPassword = string.Empty;
 	private string _mecmAdminServiceUrl = string.Empty;
+	private string _ldapServer = string.Empty;
+	private string _ldapSearchBaseDn = string.Empty;
 	private string _vCenterBaseUrl = string.Empty;
 	private string _vCenterUsername = string.Empty;
 	private string _vCenterPassword = string.Empty;
@@ -271,12 +290,9 @@
 	private SmtpSettingsOperationResult? _smtpLoadResult;
 	private SmtpSettingsOperationResult? _smtpSaveResult;
 	private SmtpGatewayAdminSettings? _smtpSettings;
-	private bool _activeDirectoryConfigured;
 
 	protected override async Task OnInitializedAsync()
 	{
-		_activeDirectoryConfigured = !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.LdapServer)
-			&& !string.IsNullOrWhiteSpace(IntegrationOptions.Value.ActiveDirectory.SearchBaseDn);
 		_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
 		await LoadConnectorSettingsAsync();
 		await LoadSmtpSettingsAsync();
@@ -296,6 +312,8 @@
 		_glpiClientId = _connectorSettings.Glpi.ClientId;
 		_glpiUsername = _connectorSettings.Glpi.Username;
 		_mecmAdminServiceUrl = _connectorSettings.Mecm.AdminServiceUrl;
+		_ldapServer = _connectorSettings.ActiveDirectory.LdapServer;
+		_ldapSearchBaseDn = _connectorSettings.ActiveDirectory.SearchBaseDn;
 		_vCenterBaseUrl = _connectorSettings.VCenter.BaseUrl;
 		_vCenterUsername = _connectorSettings.VCenter.Username;
 		_nutanixBaseUrl = _connectorSettings.Nutanix.BaseUrl;
@@ -359,6 +377,24 @@
 		finally
 		{
 			_savingMecm = false;
+		}
+	}
+
+	private async Task SaveActiveDirectorySettingsAsync()
+	{
+		_savingActiveDirectory = true;
+		try
+		{
+			_activeDirectorySaveResult = await ConnectorSettingsManager.SaveActiveDirectoryAsync(
+				new ActiveDirectoryRuntimeSettings(_ldapServer, _ldapSearchBaseDn), await GetCurrentUserNameAsync());
+			if (_activeDirectorySaveResult.IsSuccess)
+			{
+				await LoadConnectorSettingsAsync();
+			}
+		}
+		finally
+		{
+			_savingActiveDirectory = false;
 		}
 	}
 
@@ -429,6 +465,19 @@
 		finally
 		{
 			_testingMecm = false;
+		}
+	}
+
+	private async Task TestActiveDirectoryAsync()
+	{
+		_testingActiveDirectory = true;
+		try
+		{
+			_activeDirectoryResult = await ConnectionTester.TestActiveDirectoryAsync();
+		}
+		finally
+		{
+			_testingActiveDirectory = false;
 		}
 	}
 
