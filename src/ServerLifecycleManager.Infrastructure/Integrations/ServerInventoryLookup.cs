@@ -197,8 +197,9 @@ public sealed class ServerInventoryLookup(
 		{
 			var filter = Uri.EscapeDataString($"Name eq '{hostname}'");
 			var resourceUri = new Uri(baseUri, $"wmi/SMS_R_System?$filter={filter}&$top=5");
+			using var client = MecmAdminServiceHttpClient.Create(mecm);
 			using var request = new HttpRequestMessage(HttpMethod.Get, resourceUri);
-			using var response = await httpClientFactory.CreateClient("MECM").SendAsync(request, cancellationToken);
+			using var response = await client.SendAsync(request, cancellationToken);
 			if (!response.IsSuccessStatusCode)
 			{
 				return Failed("MECM", DescribeHttpFailure(response.StatusCode));

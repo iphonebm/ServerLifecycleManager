@@ -201,8 +201,9 @@ public sealed class IntegrationConnectionTester(
 
 		try
 		{
+			using var client = MecmAdminServiceHttpClient.Create(mecm);
 			using var request = new HttpRequestMessage(HttpMethod.Get, siteUri);
-			using var response = await httpClientFactory.CreateClient("MECM").SendAsync(request, cancellationToken);
+			using var response = await client.SendAsync(request, cancellationToken);
 			return response.IsSuccessStatusCode
 				? Success("MECM", "Connexion à AdminService et accès en lecture à SMS_Site vérifiés.")
 				: Failure("MECM", DescribeHttpFailure("MECM", response.StatusCode));

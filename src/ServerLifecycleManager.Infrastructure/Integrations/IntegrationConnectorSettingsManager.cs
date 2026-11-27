@@ -65,7 +65,8 @@ public sealed class IntegrationConnectorSettingsManager(
 				new GlpiConnectorAdminSettings(runtime.Glpi.BaseUrl, runtime.Glpi.ClientId, runtime.Glpi.Username,
 					HasSecret(stored, GlpiKey, "clientSecret", _fallback.Glpi.ClientSecret),
 					HasSecret(stored, GlpiKey, "password", _fallback.Glpi.Password)),
-				new MecmConnectorAdminSettings(runtime.Mecm.AdminServiceUrl),
+				new MecmConnectorAdminSettings(runtime.Mecm.AdminServiceUrl, runtime.Mecm.Username,
+					HasSecret(stored, MecmKey, "password", _fallback.Mecm.Password)),
 				new ActiveDirectoryConnectorAdminSettings(runtime.ActiveDirectory.LdapServer, runtime.ActiveDirectory.SearchBaseDn,
 					runtime.ActiveDirectory.Username,
 					HasSecret(stored, ActiveDirectoryKey, "password", _fallback.ActiveDirectory.Password)),
@@ -116,12 +117,18 @@ public sealed class IntegrationConnectorSettingsManager(
 
 	public Task<IntegrationConnectorSettingsResult> SaveMecmAsync(MecmRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
 	{
-		if (!TryValidateEndpoint(settings.AdminServiceUrl, "MECM", modifiedBy, out var error))
+		var username = settings.Username?.Trim() ?? string.Empty;
+		var password = settings.Password ?? string.Empty;
+		if (!TryValidateEndpoint(settings.AdminServiceUrl, "MECM", modifiedBy, out var error)
+			|| username.Length > 256
+			|| password.Length > 2000)
 		{
-			return Task.FromResult(new IntegrationConnectorSettingsResult(false, error!));
+			return Task.FromResult(new IntegrationConnectorSettingsResult(false, error ?? "L'URL AdminService est requise. Le login et le mot de passe ne doivent pas dépasser 256 et 2 000 caractères respectivement."));
 		}
 
-		return SaveAsync(MecmKey, settings.AdminServiceUrl, string.Empty, string.Empty, null, modifiedBy, cancellationToken);
+		return SaveAsync(MecmKey, settings.AdminServiceUrl, string.Empty, username,
+			new Dictionary<string, string?> { ["password"] = password },
+			modifiedBy, cancellationToken);
 	}
 
 	public Task<IntegrationConnectorSettingsResult> SaveActiveDirectoryAsync(ActiveDirectoryRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
@@ -219,6 +226,14 @@ public sealed class IntegrationConnectorSettingsManager(
 				return new IntegrationConnectorSettingsResult(false, "Un mot de passe est requis pour le compte LDAP. Laissez le champ vide uniquement pour conserver un mot de passe déjà enregistré ou fourni par l’hôte.");
 			}
 
+			if (connectorKey == MecmKey
+				&& !string.IsNullOrWhiteSpace(username)
+				&& string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("password"))
+				&& string.IsNullOrWhiteSpace(_fallback.Mecm.Password))
+			{
+				return new IntegrationConnectorSettingsResult(false, "Un mot de passe est requis pour le compte MECM. Laissez le champ vide uniquement pour conserver un mot de passe déjà enregistré ou fourni par l’hôte.");
+			}
+
 			if (connectorKey == GlpiKey
 				&& (string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("clientSecret")) && string.IsNullOrWhiteSpace(_fallback.Glpi.ClientSecret)
 					|| string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("password")) && string.IsNullOrWhiteSpace(_fallback.Glpi.Password)))
@@ -285,6 +300,7 @@ public sealed class IntegrationConnectorSettingsManager(
 	private IntegrationRuntimeSettings MergeStoredSettings(IReadOnlyDictionary<string, IntegrationConnectorConfigurationEntity> stored)
 	{
 		var glpiCredentials = GetCredentials(stored, GlpiKey);
+		var mecmCredentials = GetCredentials(stored, MecmKey);
 		var vCenterCredentials = GetCredentials(stored, VCenterKey);
 		var nutanixCredentials = GetCredentials(stored, NutanixKey);
 		return new IntegrationRuntimeSettings(
@@ -294,7 +310,10 @@ public sealed class IntegrationConnectorSettingsManager(
 				glpiCredentials.GetValueOrDefault("clientSecret") ?? _fallback.Glpi.ClientSecret,
 				GetValue(stored, GlpiKey, entity => entity.Username, _fallback.Glpi.Username),
 				glpiCredentials.GetValueOrDefault("password") ?? _fallback.Glpi.Password),
-			new MecmRuntimeSettings(GetValue(stored, MecmKey, entity => entity.BaseUrl, _fallback.Mecm.AdminServiceUrl)),
+			new MecmRuntimeSettings(
+				GetValue(stored, MecmKey, entity => entity.BaseUrl, _fallback.Mecm.AdminServiceUrl),
+				GetValue(stored, MecmKey, entity => entity.Username, _fallback.Mecm.Username),
+				mecmCredentials.GetValueOrDefault("password") ?? _fallback.Mecm.Password),
 			new ActiveDirectoryRuntimeSettings(
 				GetValue(stored, ActiveDirectoryKey, entity => entity.BaseUrl, _fallback.ActiveDirectory.LdapServer),
 				GetValue(stored, ActiveDirectoryKey, entity => entity.ClientId, _fallback.ActiveDirectory.SearchBaseDn),
@@ -312,7 +331,7 @@ public sealed class IntegrationConnectorSettingsManager(
 
 	private IntegrationRuntimeSettings FromFallbackOptions() => new(
 		new GlpiRuntimeSettings(_fallback.Glpi.BaseUrl, _fallback.Glpi.ClientId, _fallback.Glpi.ClientSecret, _fallback.Glpi.Username, _fallback.Glpi.Password),
-		new MecmRuntimeSettings(_fallback.Mecm.AdminServiceUrl),
+		new MecmRuntimeSettings(_fallback.Mecm.AdminServiceUrl, _fallback.Mecm.Username, _fallback.Mecm.Password),
 		new ActiveDirectoryRuntimeSettings(_fallback.ActiveDirectory.LdapServer, _fallback.ActiveDirectory.SearchBaseDn,
 			_fallback.ActiveDirectory.Username, _fallback.ActiveDirectory.Password),
 		new VCenterRuntimeSettings(_fallback.VCenter.BaseUrl, _fallback.VCenter.Username, _fallback.VCenter.Password),

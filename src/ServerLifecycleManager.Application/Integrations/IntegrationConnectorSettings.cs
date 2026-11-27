@@ -2,7 +2,7 @@ namespace ServerLifecycleManager.Application.Integrations;
 
 public sealed record GlpiRuntimeSettings(string BaseUrl, string ClientId, string ClientSecret, string Username, string Password);
 
-public sealed record MecmRuntimeSettings(string AdminServiceUrl);
+public sealed record MecmRuntimeSettings(string AdminServiceUrl, string Username, string Password);
 
 public sealed record ActiveDirectoryRuntimeSettings(string LdapServer, string SearchBaseDn, string Username, string Password);
 
@@ -24,7 +24,7 @@ public sealed record GlpiConnectorAdminSettings(
 	bool HasClientSecret,
 	bool HasPassword);
 
-public sealed record MecmConnectorAdminSettings(string AdminServiceUrl);
+public sealed record MecmConnectorAdminSettings(string AdminServiceUrl, string Username, bool HasPassword);
 
 public sealed record ActiveDirectoryConnectorAdminSettings(string LdapServer, string SearchBaseDn, string Username, bool HasPassword);
 

@@ -52,12 +52,6 @@ builder.Services.AddScoped<IDatabaseSchemaManager, DatabaseSchemaManager>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
-builder.Services.AddHttpClient("MECM", client => client.Timeout = TimeSpan.FromSeconds(15))
-    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler
-    {
-        UseDefaultCredentials = true,
-        AllowAutoRedirect = false
-    });
 builder.Services.AddHttpClient("VCenter", client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddHttpClient("Nutanix", client => client.Timeout = TimeSpan.FromSeconds(20))

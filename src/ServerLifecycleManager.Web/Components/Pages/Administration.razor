@@ -75,8 +75,12 @@
 				<MudTabPanel Text="MECM">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">MECM — AdminService</MudText>
-						<MudText Typo="Typo.body2" Class="mb-4">L’accès AdminService utilise l’identité Windows du processus IIS ; configurez les droits de lecture de cette identité sur MECM. Aucun mot de passe n’est stocké par l’application. Le test utilise la dernière URL enregistrée.</MudText>
-						<MudTextField T="string" @bind-Value="_mecmAdminServiceUrl" Label="URL AdminService" Placeholder="https://mecm.exemple.intra/AdminService/v1.0/" Variant="Variant.Outlined" MaxLength="500" Required="true" />
+						<MudText Typo="Typo.body2" Class="mb-4">Laissez le login vide pour utiliser l’identité Windows du processus IIS, ou saisissez un compte MECM. Le mot de passe est chiffré avant son enregistrement. Le test et les recherches utilisent les derniers paramètres enregistrés.</MudText>
+						<MudGrid Spacing="2">
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_mecmAdminServiceUrl" Label="URL AdminService" Placeholder="https://mecm.exemple.intra/AdminService/v1.0/" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_mecmUsername" Label="Login MECM (facultatif)" Placeholder="DOMAINE\utilisateur ou utilisateur@domaine.local" Variant="Variant.Outlined" MaxLength="256" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_mecmPassword" Label="Mot de passe MECM" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.Mecm.HasPassword == true ? "Laisser vide pour conserver le mot de passe" : "Saisir le mot de passe")" /></MudItem>
+						</MudGrid>
 						<div class="admin-actions mt-4">
 							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingMecm || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveMecmSettingsAsync">@(_savingMecm ? "Enregistrement…" : "Enregistrer MECM")</MudButton>
 							<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingMecm" OnClick="TestMecmAsync">@(_testingMecm ? "Test en cours…" : "Tester MECM")</MudButton>
@@ -278,6 +282,8 @@
 	private string _glpiUsername = string.Empty;
 	private string _glpiPassword = string.Empty;
 	private string _mecmAdminServiceUrl = string.Empty;
+	private string _mecmUsername = string.Empty;
+	private string _mecmPassword = string.Empty;
 	private string _ldapServer = string.Empty;
 	private string _ldapSearchBaseDn = string.Empty;
 	private string _ldapUsername = string.Empty;
@@ -317,6 +323,7 @@
 		_glpiClientId = _connectorSettings.Glpi.ClientId;
 		_glpiUsername = _connectorSettings.Glpi.Username;
 		_mecmAdminServiceUrl = _connectorSettings.Mecm.AdminServiceUrl;
+		_mecmUsername = _connectorSettings.Mecm.Username;
 		_ldapServer = _connectorSettings.ActiveDirectory.LdapServer;
 		_ldapSearchBaseDn = _connectorSettings.ActiveDirectory.SearchBaseDn;
 		_ldapUsername = _connectorSettings.ActiveDirectory.Username;
@@ -374,7 +381,8 @@
 		try
 		{
 			_mecmSaveResult = await ConnectorSettingsManager.SaveMecmAsync(
-				new MecmRuntimeSettings(_mecmAdminServiceUrl), await GetCurrentUserNameAsync());
+				new MecmRuntimeSettings(_mecmAdminServiceUrl, _mecmUsername, _mecmPassword), await GetCurrentUserNameAsync());
+			_mecmPassword = string.Empty;
 			if (_mecmSaveResult.IsSuccess)
 			{
 				await LoadConnectorSettingsAsync();
