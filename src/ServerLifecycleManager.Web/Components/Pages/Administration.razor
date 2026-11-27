@@ -11,7 +11,7 @@
 @inject IIntegrationConnectionTester ConnectionTester
 @inject IIntegrationConnectorSettingsManager ConnectorSettingsManager
 @inject ISmtpGatewaySettingsManager SmtpSettingsManager
-@inject IDatabaseSchemaManager DatabaseSchemaManager
+@inject ISqlServerSetupManager SqlServerSetupManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IEmailSender EmailSender
 
@@ -128,22 +128,25 @@
 
 		<MudTabPanel Text="Base de données">
 			<MudPaper Class="admin-card pa-5" Elevation="0">
-				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server / Windows Internal Database</MudText>
-				@if (_sqlServerInfo is { IsConfigured: true })
+				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
+				@if (!string.IsNullOrWhiteSpace(_databaseSettingsMessage))
 				{
-					<MudText Typo="Typo.body2" Class="mb-3">Serveur : @_sqlServerInfo.Server — Base : @_sqlServerInfo.Database — Authentification : @_sqlServerInfo.AuthenticationMode — Mode : @_sqlServerInfo.ConnectionMode</MudText>
+					<MudAlert Severity="@(_databaseSettings?.IsConfigured == true ? Severity.Info : Severity.Warning)" Dense="true" Class="mb-3">@_databaseSettingsMessage</MudAlert>
 				}
-				else
-				{
-					<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Connexion non configurée ou invalide. Renseignez ConnectionStrings:ServerLifecycleManager dans la configuration protégée de l’hôte.</MudAlert>
-				}
-				<MudText Typo="Typo.body2" Class="mb-4">SQL Server réseau utilise TLS avec validation du certificat. WID local utilise son canal nommé et l’authentification Windows. Le test vérifie la connexion ; la mise à jour du schéma crée les tables définies par les migrations.</MudText>
-				<div class="admin-actions">
-					<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingSqlServer || _sqlServerInfo is not { IsConfigured: true }" OnClick="TestSqlServerAsync">
+				<MudText Typo="Typo.body2" Class="mb-4">Renseignez le serveur et le nom de la base. L’authentification SQL utilise le login et le mot de passe ci-dessous ; cochez l’authentification Windows pour utiliser l’identité du processus. Le serveur doit accepter TLS avec un certificat approuvé. Après validation, l’application peut créer la base et appliquer toutes les migrations. Les paramètres sont enregistrés chiffrés sur le serveur ; redémarrez ensuite l’application.</MudText>
+				<MudGrid Spacing="2">
+					<MudItem xs="12" md="8"><MudTextField T="string" @bind-Value="_databaseServer" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Serveur SQL" Placeholder="sql.exemple.intra ou serveur\\instance" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
+					<MudItem xs="12" md="4"><MudTextField T="string" @bind-Value="_databaseName" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Nom de la base" Placeholder="ServerLifecycleManager" Variant="Variant.Outlined" MaxLength="128" Required="true" /></MudItem>
+					<MudItem xs="12"><MudCheckBox T="bool" @bind-Value="_databaseUseWindowsAuthentication" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Utiliser l’authentification Windows" Color="Color.Primary" /></MudItem>
+					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databaseUsername" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Login SQL" Variant="Variant.Outlined" MaxLength="128" Required="@(!_databaseUseWindowsAuthentication)" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
+					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databasePassword" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Mot de passe SQL" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_databaseHasPassword ? "Laisser vide pour conserver le mot de passe actuel" : "Saisir le mot de passe")" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
+				</MudGrid>
+				<div class="admin-actions mt-4">
+					<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingSqlServer || _updatingSchema" OnClick="TestSqlServerAsync">
 						@(_testingSqlServer ? "Test en cours…" : "Tester la connexion")
 					</MudButton>
-					<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_updatingSchema || _sqlServerInfo is not { IsConfigured: true }" OnClick="ApplySchemaAsync">
-						@(_updatingSchema ? "Mise à jour…" : "Créer / mettre à jour les tables")
+					<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_updatingSchema || _testingSqlServer || !_databaseConnectionTested" OnClick="ApplySchemaAsync">
+						@(_updatingSchema ? "Création / mise à jour…" : "Créer la base et installer le schéma")
 					</MudButton>
 				</div>
 				@if (_sqlServerResult is not null)
@@ -246,6 +249,9 @@
 	private bool _testingActiveDirectory;
 	private bool _testingSqlServer;
 	private bool _updatingSchema;
+	private bool _databaseConnectionTested;
+	private bool _databaseUseWindowsAuthentication;
+	private bool _databaseHasPassword;
 	private bool _savingGlpi;
 	private bool _savingMecm;
 	private bool _savingVCenter;
@@ -296,6 +302,12 @@
 	private string _nutanixPassword = string.Empty;
 	private IntegrationConnectionStatus? _sqlServerResult;
 	private SqlServerConnectionInfo? _sqlServerInfo;
+	private SqlServerConnectionAdminSettings? _databaseSettings;
+	private string _databaseSettingsMessage = string.Empty;
+	private string _databaseServer = string.Empty;
+	private string _databaseName = "ServerLifecycleManager";
+	private string _databaseUsername = string.Empty;
+	private string _databasePassword = string.Empty;
 	private DatabaseSchemaUpdateResult? _schemaResult;
 	private EmailDeliveryResult? _emailResult;
 	private SmtpSettingsOperationResult? _smtpLoadResult;
@@ -305,6 +317,13 @@
 	protected override async Task OnInitializedAsync()
 	{
 		_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
+		_databaseSettings = SqlServerSetupManager.GetSettings();
+		_databaseServer = _databaseSettings.Server;
+		_databaseName = string.IsNullOrWhiteSpace(_databaseSettings.Database) ? "ServerLifecycleManager" : _databaseSettings.Database;
+		_databaseUsername = _databaseSettings.Username;
+		_databaseUseWindowsAuthentication = _databaseSettings.UseWindowsAuthentication;
+		_databaseHasPassword = _databaseSettings.HasPassword;
+		_databaseSettingsMessage = _databaseSettings.Message;
 		await LoadConnectorSettingsAsync();
 		await LoadSmtpSettingsAsync();
 	}
@@ -526,9 +545,11 @@
 	private async Task TestSqlServerAsync()
 	{
 		_testingSqlServer = true;
+		_databaseConnectionTested = false;
 		try
 		{
-			_sqlServerResult = await ConnectionTester.TestSqlServerAsync();
+			_sqlServerResult = await SqlServerSetupManager.TestConnectionAsync(GetSqlServerConnectionSettings());
+			_databaseConnectionTested = _sqlServerResult.IsSuccess;
 		}
 		finally
 		{
@@ -536,16 +557,24 @@
 		}
 	}
 
+	private SqlServerConnectionSettings GetSqlServerConnectionSettings() =>
+		new(_databaseServer, _databaseName, _databaseUsername, _databasePassword, _databaseUseWindowsAuthentication);
+
+	private void InvalidateDatabaseConnectionTest() => _databaseConnectionTested = false;
+
 	private async Task ApplySchemaAsync()
 	{
 		_updatingSchema = true;
 		try
 		{
-			_schemaResult = await DatabaseSchemaManager.ApplyMigrationsAsync();
+			_schemaResult = await SqlServerSetupManager.CreateDatabaseAndApplyMigrationsAsync(GetSqlServerConnectionSettings());
+			_databaseConnectionTested = false;
 			if (_schemaResult.IsSuccess)
 			{
-				await LoadConnectorSettingsAsync();
-				await LoadSmtpSettingsAsync();
+				_databasePassword = string.Empty;
+				_databaseSettings = SqlServerSetupManager.GetSettings();
+				_databaseHasPassword = _databaseSettings.HasPassword;
+				_databaseSettingsMessage = _databaseSettings.Message;
 			}
 		}
 		finally

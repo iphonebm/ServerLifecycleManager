@@ -1,0 +1,302 @@
+using System.Security.Cryptography;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using ServerLifecycleManager.Application.Database;
+using ServerLifecycleManager.Application.Integrations;
+
+namespace ServerLifecycleManager.Infrastructure.Persistence;
+
+public sealed class SqlServerSetupManager(
+	IConfiguration configuration,
+	IDataProtectionProvider dataProtectionProvider,
+	ILogger<SqlServerSetupManager> logger) : ISqlServerSetupManager
+{
+	private const string ConnectionStringName = "ServerLifecycleManager";
+	private const string ConnectionStringConfigurationKey = "ConnectionStrings:ServerLifecycleManager";
+	private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector("ServerLifecycleManager.DatabaseConnection.v1");
+	private readonly SemaphoreSlim _settingsLock = new(1, 1);
+	private string? _loadError;
+
+	public SqlServerConnectionAdminSettings GetSettings()
+	{
+		var connectionString = configuration.GetConnectionString(ConnectionStringName);
+		if (string.IsNullOrWhiteSpace(connectionString))
+		{
+			return new SqlServerConnectionAdminSettings(string.Empty, "ServerLifecycleManager", string.Empty, false, false, false,
+				_loadError ?? "Saisissez les paramètres SQL Server pour configurer la base.");
+		}
+
+		try
+		{
+			var builder = new SqlConnectionStringBuilder(connectionString);
+			return new SqlServerConnectionAdminSettings(
+				builder.DataSource,
+				builder.InitialCatalog,
+				builder.UserID,
+				builder.IntegratedSecurity,
+				!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog),
+				!builder.IntegratedSecurity && !string.IsNullOrWhiteSpace(builder.Password),
+				_loadError ?? string.Empty);
+		}
+		catch (ArgumentException)
+		{
+			return new SqlServerConnectionAdminSettings(string.Empty, "ServerLifecycleManager", string.Empty, false, false, false,
+				"La chaîne de connexion SQL configurée sur l’hôte est invalide.");
+		}
+	}
+
+	public async Task LoadSavedConnectionAsync(CancellationToken cancellationToken = default)
+	{
+		var path = GetSettingsFilePath();
+		if (!File.Exists(path))
+		{
+			return;
+		}
+
+		try
+		{
+			var protectedConnectionString = await File.ReadAllTextAsync(path, cancellationToken);
+			if (string.IsNullOrWhiteSpace(protectedConnectionString))
+			{
+				throw new InvalidDataException("The protected SQL Server connection settings file is empty.");
+			}
+
+			var connectionString = _protector.Unprotect(protectedConnectionString);
+			_ = new SqlConnectionStringBuilder(connectionString);
+			configuration[ConnectionStringConfigurationKey] = connectionString;
+			_loadError = null;
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
+		{
+			_loadError = "Les paramètres SQL enregistrés ne peuvent pas être lus ou déchiffrés. Vérifiez les clés de protection des données et les droits du compte de service.";
+			logger.LogError("Saved SQL Server connection settings could not be loaded: {ExceptionType}", exception.GetType().Name);
+		}
+	}
+
+	public async Task<IntegrationConnectionStatus> TestConnectionAsync(
+		SqlServerConnectionSettings settings,
+		CancellationToken cancellationToken = default)
+	{
+		if (!TryBuildConnectionStrings(settings, out var databaseConnectionString, out var error))
+		{
+			return Failure(error!);
+		}
+
+		try
+		{
+			var masterConnectionString = GetMasterConnectionString(databaseConnectionString);
+			await TestSqlConnectionAsync(masterConnectionString, cancellationToken);
+			return new IntegrationConnectionStatus("SQL Server", true,
+				"Connexion au serveur SQL et authentification vérifiées. Vous pouvez maintenant créer la base et appliquer son schéma.", DateTimeOffset.UtcNow);
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("SQL Server setup connection test failed with SQL error {ErrorNumber}.", exception.Number);
+			return Failure($"Connexion refusée par SQL Server (erreur {exception.Number}). Vérifiez le serveur, l’authentification, le mot de passe et le certificat TLS.");
+		}
+		catch (ArgumentException)
+		{
+			return Failure("Les paramètres de connexion SQL Server sont invalides.");
+		}
+	}
+
+	public async Task<DatabaseSchemaUpdateResult> CreateDatabaseAndApplyMigrationsAsync(
+		SqlServerConnectionSettings settings,
+		CancellationToken cancellationToken = default)
+	{
+		if (!TryBuildConnectionStrings(settings, out var databaseConnectionString, out var error))
+		{
+			return new DatabaseSchemaUpdateResult(false, error!);
+		}
+
+		try
+		{
+			var masterConnectionString = GetMasterConnectionString(databaseConnectionString);
+			await TestSqlConnectionAsync(masterConnectionString, cancellationToken);
+
+			var databaseName = settings.Database.Trim();
+			await using (var connection = new SqlConnection(masterConnectionString))
+			{
+				await connection.OpenAsync(cancellationToken);
+				await using var command = connection.CreateCommand();
+				command.CommandText = $"IF DB_ID(@databaseName) IS NULL CREATE DATABASE {QuoteIdentifier(databaseName)};";
+				command.Parameters.AddWithValue("@databaseName", databaseName);
+				await command.ExecuteNonQueryAsync(cancellationToken);
+			}
+
+			var options = new DbContextOptionsBuilder<ServerLifecycleManagerDbContext>()
+				.UseSqlServer(databaseConnectionString)
+				.Options;
+			await using (var dbContext = new ServerLifecycleManagerDbContext(options))
+			{
+				await dbContext.Database.MigrateAsync(cancellationToken);
+			}
+
+			await SaveConnectionStringAsync(databaseConnectionString, cancellationToken);
+			configuration[ConnectionStringConfigurationKey] = databaseConnectionString;
+			_loadError = null;
+			return new DatabaseSchemaUpdateResult(true,
+				$"La base « {databaseName} » est prête : elle a été créée si nécessaire et toutes les migrations ont été appliquées. Redémarrez l’application pour que tous les services utilisent cette connexion.");
+		}
+		catch (SqlException exception)
+		{
+			logger.LogError("SQL Server database creation or migration failed with SQL error {ErrorNumber}.", exception.Number);
+			return new DatabaseSchemaUpdateResult(false,
+				$"SQL Server a refusé la création de la base ou l’application des migrations (erreur {exception.Number}). Vérifiez les droits CREATE DATABASE et les droits de modification du schéma.");
+		}
+		catch (InvalidOperationException exception)
+		{
+			logger.LogError("SQL Server database migration failed: {ErrorMessage}", exception.Message);
+			return new DatabaseSchemaUpdateResult(false, "La configuration Entity Framework ou le schéma de migrations est invalide.");
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException)
+		{
+			logger.LogError("SQL Server database connection settings could not be saved: {ExceptionType}", exception.GetType().Name);
+			return new DatabaseSchemaUpdateResult(false,
+				"La base a été initialisée, mais les paramètres de connexion n’ont pas pu être enregistrés de manière sécurisée. Vérifiez les droits d’écriture et les clés de protection des données.");
+		}
+	}
+
+	private bool TryBuildConnectionStrings(
+		SqlServerConnectionSettings settings,
+		out string databaseConnectionString,
+		out string? error)
+	{
+		databaseConnectionString = string.Empty;
+		error = null;
+		var server = settings.Server?.Trim() ?? string.Empty;
+		var database = settings.Database?.Trim() ?? string.Empty;
+		var username = settings.Username?.Trim() ?? string.Empty;
+		var password = settings.Password ?? string.Empty;
+
+		if (string.IsNullOrWhiteSpace(server) || server.Length > 256
+			|| string.IsNullOrWhiteSpace(database) || database.Length > 128
+			|| username.Length > 128 || password.Length > 2000
+			|| (!settings.UseWindowsAuthentication && string.IsNullOrWhiteSpace(username)))
+		{
+			error = "Saisissez un serveur, un nom de base et des identifiants SQL valides (ou sélectionnez l’authentification Windows).";
+			return false;
+		}
+
+		if (!settings.UseWindowsAuthentication && string.IsNullOrEmpty(password))
+		{
+			password = GetExistingPassword(server, database, username);
+			if (string.IsNullOrEmpty(password))
+			{
+				error = "Le mot de passe SQL est requis. Pour conserver le mot de passe déjà configuré, laissez le champ vide sans modifier le serveur, la base ni le login.";
+				return false;
+			}
+		}
+
+		try
+		{
+			var builder = new SqlConnectionStringBuilder
+			{
+				DataSource = server,
+				InitialCatalog = database,
+				IntegratedSecurity = settings.UseWindowsAuthentication,
+				Encrypt = !DatabaseConnectionStringPolicy.IsWidNamedPipe(server),
+				TrustServerCertificate = false,
+				ConnectTimeout = 15,
+				PersistSecurityInfo = false,
+				ApplicationName = "ServerLifecycleManager"
+			};
+			if (!settings.UseWindowsAuthentication)
+			{
+				builder.UserID = username;
+				builder.Password = password;
+			}
+
+			databaseConnectionString = DatabaseConnectionStringPolicy.EnforceTransportSecurity(builder.ConnectionString);
+			return true;
+		}
+		catch (ArgumentException)
+		{
+			error = "Les paramètres de connexion SQL Server sont invalides.";
+			return false;
+		}
+	}
+
+	private string GetExistingPassword(string server, string database, string username)
+	{
+		var existingConnectionString = configuration.GetConnectionString(ConnectionStringName);
+		if (string.IsNullOrWhiteSpace(existingConnectionString))
+		{
+			return string.Empty;
+		}
+
+		try
+		{
+			var existing = new SqlConnectionStringBuilder(existingConnectionString);
+			return !existing.IntegratedSecurity
+				&& string.Equals(existing.DataSource, server, StringComparison.OrdinalIgnoreCase)
+				&& string.Equals(existing.InitialCatalog, database, StringComparison.OrdinalIgnoreCase)
+				&& string.Equals(existing.UserID, username, StringComparison.OrdinalIgnoreCase)
+				? existing.Password
+				: string.Empty;
+		}
+		catch (ArgumentException)
+		{
+			return string.Empty;
+		}
+	}
+
+	private async Task SaveConnectionStringAsync(string connectionString, CancellationToken cancellationToken)
+	{
+		await _settingsLock.WaitAsync(cancellationToken);
+		try
+		{
+			var path = GetSettingsFilePath();
+			var directory = Path.GetDirectoryName(path)!;
+			Directory.CreateDirectory(directory);
+			var temporaryPath = path + ".tmp";
+			try
+			{
+				await File.WriteAllTextAsync(temporaryPath, _protector.Protect(connectionString), cancellationToken);
+				File.Move(temporaryPath, path, overwrite: true);
+			}
+			finally
+			{
+				if (File.Exists(temporaryPath))
+				{
+					File.Delete(temporaryPath);
+				}
+			}
+		}
+		finally
+		{
+			_settingsLock.Release();
+		}
+	}
+
+	private static string GetSettingsFilePath()
+	{
+		var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+		var settingsDirectory = string.IsNullOrWhiteSpace(localAppData) ? AppContext.BaseDirectory : localAppData;
+		return Path.Combine(settingsDirectory, "ServerLifecycleManager", "database-connection.protected");
+	}
+
+	private static async Task TestSqlConnectionAsync(string connectionString, CancellationToken cancellationToken)
+	{
+		await using var connection = new SqlConnection(connectionString);
+		await connection.OpenAsync(cancellationToken);
+		await using var command = connection.CreateCommand();
+		command.CommandText = "SELECT 1";
+		command.CommandTimeout = 10;
+		_ = await command.ExecuteScalarAsync(cancellationToken);
+	}
+
+	private static string GetMasterConnectionString(string databaseConnectionString)
+	{
+		var builder = new SqlConnectionStringBuilder(databaseConnectionString) { InitialCatalog = "master" };
+		return builder.ConnectionString;
+	}
+
+	private static string QuoteIdentifier(string value) => $"[{value.Replace("]", "]]", StringComparison.Ordinal)}]";
+
+	private static IntegrationConnectionStatus Failure(string message) =>
+		new("SQL Server", false, message, DateTimeOffset.UtcNow);
+}

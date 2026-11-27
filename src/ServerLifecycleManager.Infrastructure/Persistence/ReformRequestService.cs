@@ -98,4 +98,85 @@ public sealed class ReformRequestService(
 			return new CreateReformRequestResult(false, null, "La base a refusé l’enregistrement de la fiche.");
 		}
 	}
+
+	public async Task<ReformDraftListResult> GetMyDraftsAsync(
+		string createdBy,
+		CancellationToken cancellationToken = default)
+	{
+		if (string.IsNullOrWhiteSpace(createdBy) || createdBy.Trim().Length > 256)
+		{
+			return new ReformDraftListResult(false, [], "L’identité de l’utilisateur est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new ReformDraftListResult(false, [], "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			var userName = createdBy.Trim();
+			var drafts = await dbContext.ReformRequests.AsNoTracking()
+				.Where(request => request.Status == "Brouillon" && request.CreatedBy == userName)
+				.OrderByDescending(request => request.CreatedAtUtc)
+				.Select(request => new ReformDraftSummary(request.Id, request.CaseNumber, request.Hostname, request.CreatedAtUtc))
+				.ToListAsync(cancellationToken);
+			return new ReformDraftListResult(true, drafts, string.Empty);
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Reform drafts could not be loaded due to SQL error {ErrorNumber}.", exception.Number);
+			return new ReformDraftListResult(false, [], "Impossible de charger les brouillons. Vérifiez la connexion SQL et l’état du schéma.");
+		}
+	}
+
+	public async Task<ReformDraftOperationResult> DeleteDraftAsync(
+		Guid requestId,
+		string createdBy,
+		CancellationToken cancellationToken = default)
+	{
+		if (requestId == Guid.Empty || string.IsNullOrWhiteSpace(createdBy) || createdBy.Trim().Length > 256)
+		{
+			return new ReformDraftOperationResult(false, "La demande de suppression est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new ReformDraftOperationResult(false, "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			var userName = createdBy.Trim();
+			var draft = await dbContext.ReformRequests.SingleOrDefaultAsync(
+				request => request.Id == requestId && request.Status == "Brouillon" && request.CreatedBy == userName,
+				cancellationToken);
+			if (draft is null)
+			{
+				return new ReformDraftOperationResult(false, "Ce brouillon est introuvable ou ne vous appartient pas.");
+			}
+
+			dbContext.ReformRequests.Remove(draft);
+			dbContext.AuditLogs.Add(new AuditLogEntity
+			{
+				Action = "Brouillon de réforme supprimé",
+				EntityName = "ReformRequest",
+				EntityId = requestId.ToString("D"),
+				UserName = userName,
+				CreatedAtUtc = DateTimeOffset.UtcNow
+			});
+			await dbContext.SaveChangesAsync(cancellationToken);
+			return new ReformDraftOperationResult(true, "Le brouillon a été supprimé.");
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Reform draft {RequestId} could not be deleted due to SQL error {ErrorNumber}.", requestId, exception.Number);
+			return new ReformDraftOperationResult(false, "La suppression a échoué. Vérifiez la connexion SQL et l’état du schéma.");
+		}
+		catch (DbUpdateException exception)
+		{
+			logger.LogError("Reform draft {RequestId} deletion failed: {ExceptionType}", requestId, exception.GetType().Name);
+			return new ReformDraftOperationResult(false, "La base de données a refusé la suppression du brouillon.");
+		}
+	}
 }

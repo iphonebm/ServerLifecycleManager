@@ -33,22 +33,24 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.Configure<IntegrationOptions>(builder.Configuration.GetSection(IntegrationOptions.SectionName));
 builder.Services.Configure<EmailGatewayOptions>(builder.Configuration.GetSection(EmailGatewayOptions.SectionName));
 builder.Services.AddDataProtection().SetApplicationName("ServerLifecycleManager");
-var databaseConnectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
-if (string.IsNullOrWhiteSpace(databaseConnectionString) && builder.Environment.IsDevelopment())
+var configuredDatabaseConnectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
+if (string.IsNullOrWhiteSpace(configuredDatabaseConnectionString) && builder.Environment.IsDevelopment())
 {
-    databaseConnectionString = "Server=(localdb)\\MSSQLLocalDB;Database=ServerLifecycleManager;Integrated Security=True;TrustServerCertificate=True";
-    builder.Configuration["ConnectionStrings:ServerLifecycleManager"] = databaseConnectionString;
+    configuredDatabaseConnectionString = "Server=(localdb)\\MSSQLLocalDB;Database=ServerLifecycleManager;Integrated Security=True;TrustServerCertificate=True";
+    builder.Configuration["ConnectionStrings:ServerLifecycleManager"] = configuredDatabaseConnectionString;
 }
 
-if (!string.IsNullOrWhiteSpace(databaseConnectionString))
-{
-    databaseConnectionString = DatabaseConnectionStringPolicy.EnforceTransportSecurity(databaseConnectionString);
-}
 builder.Services.AddDbContext<ServerLifecycleManagerDbContext>(options =>
-    options.UseSqlServer(databaseConnectionString ?? string.Empty));
+{
+    var connectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
+    options.UseSqlServer(string.IsNullOrWhiteSpace(connectionString)
+        ? string.Empty
+        : DatabaseConnectionStringPolicy.EnforceTransportSecurity(connectionString));
+});
 builder.Services.AddScoped<ISmtpGatewaySettingsManager, SmtpGatewaySettingsManager>();
 builder.Services.AddScoped<IIntegrationConnectorSettingsManager, IntegrationConnectorSettingsManager>();
 builder.Services.AddScoped<IDatabaseSchemaManager, DatabaseSchemaManager>();
+builder.Services.AddSingleton<ISqlServerSetupManager, SqlServerSetupManager>();
 builder.Services.AddScoped<IEmailSender, SmtpEmailSender>();
 builder.Services.AddHttpClient("GLPI", client => client.Timeout = TimeSpan.FromSeconds(15))
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
@@ -69,6 +71,8 @@ builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
 var app = builder.Build();
+
+await app.Services.GetRequiredService<ISqlServerSetupManager>().LoadSavedConnectionAsync();
 
 // Configure the HTTP request pipeline.
 if (!app.Environment.IsDevelopment())

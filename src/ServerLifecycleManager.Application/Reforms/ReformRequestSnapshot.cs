@@ -13,9 +13,31 @@ public sealed record CreateReformRequestResult(
 	Guid? RequestId,
 	string Message);
 
+public sealed record ReformDraftSummary(
+	Guid Id,
+	string CaseNumber,
+	string Hostname,
+	DateTimeOffset CreatedAtUtc);
+
+public sealed record ReformDraftListResult(
+	bool IsSuccess,
+	IReadOnlyList<ReformDraftSummary> Drafts,
+	string Message);
+
+public sealed record ReformDraftOperationResult(bool IsSuccess, string Message);
+
 public interface IReformRequestService
 {
 	Task<CreateReformRequestResult> CreateDraftAsync(
 		CreateReformRequestCommand command,
+		CancellationToken cancellationToken = default);
+
+	Task<ReformDraftListResult> GetMyDraftsAsync(
+		string createdBy,
+		CancellationToken cancellationToken = default);
+
+	Task<ReformDraftOperationResult> DeleteDraftAsync(
+		Guid requestId,
+		string createdBy,
 		CancellationToken cancellationToken = default);
 }
