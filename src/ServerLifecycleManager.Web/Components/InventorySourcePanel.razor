@@ -3,7 +3,6 @@
 <MudPaper Class="inventory-source-panel" Elevation="0">
 	<div class="inventory-source-heading">
 		<MudText Typo="Typo.subtitle2">@Result.SourceName</MudText>
-		<MudChip T="string" Size="Size.Small" Color="GetStatusColor()" Variant="Variant.Outlined">@GetStatusLabel()</MudChip>
 	</div>
 	<MudText Typo="Typo.caption">@Result.Message</MudText>
 	@if (Result.Fields.Count > 0)
@@ -21,20 +20,4 @@
 @code {
 	[Parameter, EditorRequired]
 	public InventorySourceResult Result { get; set; } = default!;
-
-	private Color GetStatusColor() => !Result.IsConfigured
-		? Color.Warning
-		: !Result.IsSuccess
-			? Color.Error
-			: Result.IsFound
-				? Color.Success
-				: Color.Info;
-
-	private string GetStatusLabel() => !Result.IsConfigured
-		? "Non configuré"
-		: !Result.IsSuccess
-			? "Erreur"
-			: Result.IsFound
-				? "Trouvé"
-				: "Non trouvé";
 }

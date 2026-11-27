@@ -49,12 +49,44 @@
 			@if (_preview is not null)
 			{
 				<section class="reform-preview" aria-labelledby="reform-preview-title">
-					<MudText Typo="Typo.subtitle1" id="reform-preview-title">Fiche de réforme — aperçu des sources disponibles, non enregistré</MudText>
+					<MudText Typo="Typo.subtitle1" id="reform-preview-title">@(_isDemoPreview ? "Fiche de réforme — démonstration" : "Fiche de réforme — aperçu des sources disponibles, non enregistré")</MudText>
+					@if (_isDemoPreview)
+					{
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">Données entièrement fictives pour la démonstration de DAM. Aucune source réelle n’a été interrogée et cette fiche ne peut pas être enregistrée.</MudAlert>
+					}
 					<div class="reform-preview-summary">
 						<span><strong>Dossier :</strong> @_caseNumber</span>
 						<span><strong>Hostname :</strong> @_preview.Hostname</span>
 						<span><strong>Collecte (UTC) :</strong> @_preview.CollectedAtUtc.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</span>
 					</div>
+					<MudPaper Class="inventory-summary" Elevation="0">
+						<div class="inventory-summary-heading">
+							<MudText Typo="Typo.subtitle2">Synthèse de l’inventaire</MudText>
+							<MudChip T="string" Size="Size.Small" Color="@(_matchedSources.Count > 0 ? Color.Success : Color.Warning)" Variant="Variant.Outlined">
+								@(_matchedSources.Count) source(s) avec correspondance / 6
+							</MudChip>
+						</div>
+						@if (_matchedSources.Count > 0)
+						{
+							<p class="inventory-summary-matches"><strong>Cible retrouvée dans :</strong> @string.Join(", ", _matchedSources)</p>
+						}
+						else
+						{
+							<p class="inventory-summary-matches">Aucune source n’a confirmé la présence de cette cible.</p>
+						}
+						@if (_summaryFields.Count > 0)
+						{
+							<dl class="inventory-summary-fields">
+								@foreach (var field in _summaryFields)
+								{
+									<div>
+										<dt>@field.Name</dt>
+										<dd>@field.Value</dd>
+									</div>
+								}
+							</dl>
+						}
+					</MudPaper>
 					@if (_preview.Persistence is { } persistence)
 					{
 						<MudAlert Severity="@(persistence.IsPersisted ? Severity.Success : Severity.Warning)" Dense="true" Class="mt-3">@persistence.Message</MudAlert>
@@ -92,8 +124,8 @@
 						</MudItem>
 					</MudGrid>
 					<div class="reform-save-actions">
-						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
-							@(_isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
+						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_isDemoPreview || _isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
+							@(_isDemoPreview ? "Enregistrement désactivé pour la démo" : _isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
 						</MudButton>
 						@if (_savedRequestId.HasValue)
 						{
@@ -117,8 +149,11 @@
 	private string? _lookupError;
 	private bool _isLoading;
 	private bool _isSaving;
+	private bool _isDemoPreview;
 	private ServerInventoryLookupResult? _preview;
 	private IReadOnlyList<string> _inventoryConflicts = [];
+	private IReadOnlyList<string> _matchedSources = [];
+	private IReadOnlyList<SummaryField> _summaryFields = [];
 	private CreateReformRequestResult? _createResult;
 	private Guid? _savedRequestId;
 
@@ -128,8 +163,11 @@
 		_lookupError = null;
 		_preview = null;
 		_inventoryConflicts = [];
+		_matchedSources = [];
+		_summaryFields = [];
 		_createResult = null;
 		_savedRequestId = null;
+		_isDemoPreview = false;
 
 		_caseNumber = _caseNumber.Trim();
 		_hostname = _hostname.Trim();
@@ -146,11 +184,20 @@
 			return;
 		}
 
+		if (string.Equals(_hostname, "DAM", StringComparison.OrdinalIgnoreCase))
+		{
+			_isDemoPreview = true;
+			_preview = CreateDemoResult(_hostname);
+			UpdateInventorySummary(_preview);
+			return;
+		}
+
 		_isLoading = true;
 		try
 		{
 			_preview = await InventoryLookup.LookupAsync(_hostname);
 			_inventoryConflicts = FindInventoryConflicts(_preview);
+			UpdateInventorySummary(_preview);
 		}
 		catch (HttpRequestException)
 		{
@@ -168,7 +215,7 @@
 
 	private async Task CreateDraftAsync()
 	{
-		if (_preview is null || _isSaving)
+		if (_isDemoPreview || _preview is null || _isSaving)
 		{
 			return;
 		}
@@ -191,6 +238,103 @@
 		}
 	}
 
+	private static ServerInventoryLookupResult CreateDemoResult(string hostname)
+	{
+		var fqdn = $"{hostname}.demo.example.invalid";
+		const string ipAddress = "192.0.2.25";
+		const string demoMessage = "Données fictives de démonstration.";
+
+		return new ServerInventoryLookupResult(
+			hostname,
+			DateTimeOffset.UtcNow,
+			new InventorySourceResult("GLPI", true, true, true, demoMessage,
+			[
+				new InventoryField("Nom", hostname),
+				new InventoryField("Type", "Serveur physique"),
+				new InventoryField("Constructeur", "Dell"),
+				new InventoryField("Modèle", "PowerEdge R650"),
+				new InventoryField("Numéro de série", "DEMO-SN-0001"),
+				new InventoryField("Adresse IP", ipAddress),
+				new InventoryField("Processeur", "2 × Intel Xeon Silver 4314 (32 cœurs)"),
+				new InventoryField("Mémoire", "64 Go"),
+				new InventoryField("Site / emplacement", "Datacenter Paris — salle A")
+			]),
+			new InventorySourceResult("MECM", true, true, true, demoMessage,
+			[
+				new InventoryField("Nom", hostname),
+				new InventoryField("Système d’exploitation", "Windows Server 2019 Datacenter"),
+				new InventoryField("Domaine", "demo.example.invalid"),
+				new InventoryField("Ressource active", "Oui"),
+				new InventoryField("Machine virtuelle", "Non"),
+				new InventoryField("Dernier inventaire", "2026-11-25 16:40 UTC")
+			]),
+			new InventorySourceResult("Active Directory", true, true, true, demoMessage,
+			[
+				new InventoryField("Nom DNS", fqdn),
+				new InventoryField("Système d’exploitation", "Windows Server 2019 Datacenter"),
+				new InventoryField("Compte activé", "Oui"),
+				new InventoryField("Unité d’organisation", "OU=Serveurs,OU=Paris,DC=demo,DC=example,DC=invalid")
+			]),
+			new InventorySourceResult("DNS", true, true, true, demoMessage,
+			[
+				new InventoryField("Nom DNS", fqdn),
+				new InventoryField("Enregistrements DNS A", $"{fqdn} → {ipAddress}"),
+				new InventoryField("Enregistrements DNS PTR", $"{ipAddress} → {fqdn}"),
+				new InventoryField("Enregistrements DNS CNAME", $"intranet-demo.demo.example.invalid → {fqdn}")
+			]),
+			new InventorySourceResult("vCenter", true, true, false, "Aucune machine virtuelle correspondante (résultat fictif).", []),
+			new InventorySourceResult("Nutanix", true, true, false, "Aucune machine virtuelle correspondante (résultat fictif).", []));
+	}
+
+	private void UpdateInventorySummary(ServerInventoryLookupResult result)
+	{
+		var sources = new[] { result.Glpi, result.Mecm, result.ActiveDirectory, result.Dns, result.VCenter, result.Nutanix };
+		_matchedSources = sources.Where(source => source.IsFound).Select(source => source.SourceName).ToArray();
+		_summaryFields = sources
+			.Where(source => source.IsFound)
+			.SelectMany(source => source.Fields
+				.Where(field => IsSummaryField(field.Name))
+				.Select(field => new SummaryField(field.Name, field.Value)))
+			.GroupBy(field => field.Name, StringComparer.OrdinalIgnoreCase)
+			.Select(group => new SummaryField(
+				group.First().Name,
+				string.Join(" ; ", group.Select(field => field.Value).Distinct(StringComparer.OrdinalIgnoreCase))))
+			.OrderBy(field => GetSummaryFieldOrder(field.Name))
+			.ToArray();
+	}
+
+	private static bool IsSummaryField(string name) =>
+		name.Contains("nom", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("hostname", StringComparison.OrdinalIgnoreCase)
+		|| (name.Contains("adresse", StringComparison.OrdinalIgnoreCase)
+			&& name.Contains("ip", StringComparison.OrdinalIgnoreCase))
+		|| name.Contains("dns a", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("système d’exploitation", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("type", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("machine virtuelle", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("constructeur", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("modèle", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("série", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("processeur", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("mémoire", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("stockage", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("domaine", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("site", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("emplacement", StringComparison.OrdinalIgnoreCase);
+
+	private static int GetSummaryFieldOrder(string name) => name switch
+	{
+		var value when value.Contains("nom", StringComparison.OrdinalIgnoreCase)
+			|| value.Contains("hostname", StringComparison.OrdinalIgnoreCase) => 0,
+		var value when (value.Contains("adresse", StringComparison.OrdinalIgnoreCase)
+			&& value.Contains("ip", StringComparison.OrdinalIgnoreCase))
+			|| value.Contains("dns a", StringComparison.OrdinalIgnoreCase) => 1,
+		var value when value.Contains("système d’exploitation", StringComparison.OrdinalIgnoreCase) => 2,
+		var value when value.Contains("type", StringComparison.OrdinalIgnoreCase)
+			|| value.Contains("machine virtuelle", StringComparison.OrdinalIgnoreCase) => 3,
+		_ => 4
+	};
+
 	private static IReadOnlyList<string> FindInventoryConflicts(ServerInventoryLookupResult result) =>
 		new[] { result.Glpi, result.Mecm, result.ActiveDirectory, result.Dns, result.VCenter, result.Nutanix }
 			.SelectMany(source => source.Fields.Select(field => (source.SourceName, field.Name, field.Value)))
@@ -198,4 +342,6 @@
 			.Where(group => group.Select(field => field.Value).Distinct(StringComparer.OrdinalIgnoreCase).Count() > 1)
 			.Select(group => $"{group.Key} : {string.Join(" / ", group.Select(field => $"{field.SourceName} « {field.Value} »"))}")
 			.ToArray();
+
+	private sealed record SummaryField(string Name, string Value);
 }
