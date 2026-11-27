@@ -2,11 +2,13 @@
 @attribute [Authorize]
 @using Microsoft.AspNetCore.Authorization
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
 @using ServerLifecycleManager.Application.Integrations
 @using ServerLifecycleManager.Application.Reforms
 @inject IServerInventoryLookup InventoryLookup
 @inject IReformRequestService ReformRequestService
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
 
 <PageTitle>Nouvelle réforme — Gestion des réformes</PageTitle>
 
@@ -138,6 +140,25 @@
 					}
 				</section>
 			}
+			@if (_preview is not null || !string.IsNullOrWhiteSpace(_lookupError))
+			{
+				<details class="connector-debug">
+					<summary>Diagnostic des connecteurs</summary>
+					<div class="connector-debug-content">
+						<div class="connector-debug-actions">
+							<MudText Typo="Typo.caption">Rapport limité aux statuts et messages retournés par les connecteurs.</MudText>
+							<MudButton Variant="Variant.Outlined" Size="Size.Small" StartIcon="@Icons.Material.Filled.ContentCopy" OnClick="CopyDiagnosticReportAsync">
+								Copier le rapport
+							</MudButton>
+						</div>
+						@if (!string.IsNullOrWhiteSpace(_diagnosticCopyMessage))
+						{
+							<MudText Typo="Typo.caption" Class="connector-debug-copy-message">@_diagnosticCopyMessage</MudText>
+						}
+						<pre class="connector-debug-report">@BuildDiagnosticReport()</pre>
+					</div>
+				</details>
+			}
 		</MudPaper>
 	</MudContainer>
 </div>
@@ -150,6 +171,8 @@
 	private bool _isLoading;
 	private bool _isSaving;
 	private bool _isDemoPreview;
+	private string? _diagnosticCopyMessage;
+	private DateTimeOffset? _lookupErrorAtUtc;
 	private ServerInventoryLookupResult? _preview;
 	private IReadOnlyList<string> _inventoryConflicts = [];
 	private IReadOnlyList<string> _matchedSources = [];
@@ -161,6 +184,8 @@
 	{
 		_validationMessage = null;
 		_lookupError = null;
+		_diagnosticCopyMessage = null;
+		_lookupErrorAtUtc = null;
 		_preview = null;
 		_inventoryConflicts = [];
 		_matchedSources = [];
@@ -202,16 +227,70 @@
 		catch (HttpRequestException)
 		{
 			_lookupError = "Une erreur réseau a empêché la recherche dans les inventaires.";
+			_lookupErrorAtUtc = DateTimeOffset.UtcNow;
 		}
 		catch (OperationCanceledException)
 		{
 			_lookupError = "La recherche a été interrompue.";
+			_lookupErrorAtUtc = DateTimeOffset.UtcNow;
 		}
 		finally
 		{
 			_isLoading = false;
 		}
 	}
+
+	private string BuildDiagnosticReport()
+	{
+		var report = new List<string>
+		{
+			$"Hostname : {_preview?.Hostname ?? _hostname}",
+			$"Collecte UTC : {(_preview?.CollectedAtUtc ?? _lookupErrorAtUtc ?? DateTimeOffset.UtcNow).ToString("yyyy-MM-dd HH:mm:ss 'UTC'")}"
+		};
+
+		if (_isDemoPreview)
+		{
+			report.Add("Mode démonstration : aucun connecteur réel n’a été interrogé.");
+		}
+		else if (_preview is not null)
+		{
+			var failedSources = GetInventorySources(_preview)
+				.Where(source => !source.IsConfigured || !source.IsSuccess)
+				.ToArray();
+			if (failedSources.Length == 0)
+			{
+				report.Add("Aucune erreur de connecteur signalée.");
+			}
+			else
+			{
+				report.Add("Erreurs / configurations à vérifier :");
+				report.AddRange(failedSources.Select(source => $"- {source.SourceName} ({(!source.IsConfigured ? "non configuré" : "erreur")}) : {source.Message}"));
+			}
+		}
+
+		if (!string.IsNullOrWhiteSpace(_lookupError))
+		{
+			report.Add($"Erreur de recherche : {_lookupError}");
+		}
+
+		return string.Join(Environment.NewLine, report);
+	}
+
+	private async Task CopyDiagnosticReportAsync()
+	{
+		try
+		{
+			await JS.InvokeVoidAsync("navigator.clipboard.writeText", BuildDiagnosticReport());
+			_diagnosticCopyMessage = "Rapport copié dans le presse-papiers.";
+		}
+		catch (JSException)
+		{
+			_diagnosticCopyMessage = "Copie impossible dans ce navigateur. Sélectionnez et copiez le texte du rapport ci-dessous.";
+		}
+	}
+
+	private static InventorySourceResult[] GetInventorySources(ServerInventoryLookupResult result) =>
+		[result.Glpi, result.Mecm, result.ActiveDirectory, result.Dns, result.VCenter, result.Nutanix];
 
 	private async Task CreateDraftAsync()
 	{
