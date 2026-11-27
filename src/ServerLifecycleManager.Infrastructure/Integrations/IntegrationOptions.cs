@@ -38,6 +38,10 @@ public sealed class ActiveDirectoryOptions
 	public string LdapServer { get; set; } = string.Empty;
 
 	public string SearchBaseDn { get; set; } = string.Empty;
+
+	public string Username { get; set; } = string.Empty;
+
+	public string Password { get; set; } = string.Empty;
 }
 
 public sealed class GlpiOptions

@@ -35,16 +35,22 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
 		{
 			return new InventorySourceResult("Active Directory", false, false, false,
-				"Configurez le serveur LDAPS et la base de recherche LDAP dans Administration > Connecteurs > Active Directory.", []);
+				"Configurez le serveur LDAP(S) et la base de recherche dans Administration > Connecteurs > Active Directory.", []);
 		}
 
-		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port))
+		if (!string.IsNullOrWhiteSpace(settings.Username) && string.IsNullOrWhiteSpace(settings.Password))
 		{
 			return new InventorySourceResult("Active Directory", false, false, false,
-				"Le serveur Active Directory doit être une URL LDAPS valide.", []);
+				"Le compte LDAP est renseigné, mais son mot de passe n’est pas configuré.", []);
 		}
 
-		return await Task.Run(() => Search(host, port, settings.SearchBaseDn, hostname, cancellationToken), cancellationToken);
+		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port, out var useTls))
+		{
+			return new InventorySourceResult("Active Directory", false, false, false,
+				"Le serveur doit être une URL LDAP ou LDAPS valide.", []);
+		}
+
+		return await Task.Run(() => Search(host, port, useTls, settings.Username, settings.Password, settings.SearchBaseDn, hostname, cancellationToken), cancellationToken);
 	}
 
 	public async Task<IntegrationConnectionStatus> TestConnectionAsync(CancellationToken cancellationToken = default)
@@ -53,13 +59,19 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
 		{
 			return new IntegrationConnectionStatus("Active Directory", false,
-				"Renseignez le serveur LDAPS et la base de recherche LDAP avant le test.", DateTimeOffset.UtcNow);
+				"Renseignez le serveur LDAP(S) et la base de recherche avant le test.", DateTimeOffset.UtcNow);
 		}
 
-		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port))
+		if (!string.IsNullOrWhiteSpace(settings.Username) && string.IsNullOrWhiteSpace(settings.Password))
 		{
 			return new IntegrationConnectionStatus("Active Directory", false,
-				"Le serveur doit être une URL LDAPS valide, par exemple ldaps://ad.exemple.intra:636.", DateTimeOffset.UtcNow);
+				"Le compte LDAP est renseigné, mais son mot de passe n’est pas configuré.", DateTimeOffset.UtcNow);
+		}
+
+		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port, out var useTls))
+		{
+			return new IntegrationConnectionStatus("Active Directory", false,
+				"Le serveur doit être une URL LDAP ou LDAPS valide, par exemple ldap://ad.exemple.intra:389 ou ldaps://ad.exemple.intra:636.", DateTimeOffset.UtcNow);
 		}
 
 		try
@@ -67,7 +79,7 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 			await Task.Run(() =>
 			{
 				cancellationToken.ThrowIfCancellationRequested();
-				using var connection = CreateConnection(host, port);
+				using var connection = CreateConnection(host, port, useTls, settings.Username, settings.Password);
 				connection.Bind();
 				var request = new SearchRequest(settings.SearchBaseDn, "(objectClass=*)", SearchScope.Base, "distinguishedName")
 				{
@@ -78,7 +90,12 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 				cancellationToken.ThrowIfCancellationRequested();
 			}, cancellationToken);
 			return new IntegrationConnectionStatus("Active Directory", true,
-				"Connexion LDAPS et accès en lecture à la base de recherche vérifiés avec l’identité Windows du processus.", DateTimeOffset.UtcNow);
+				useTls
+					? string.IsNullOrWhiteSpace(settings.Username)
+						? "Connexion LDAPS et accès en lecture vérifiés avec l’identité Windows du processus."
+						: "Connexion LDAPS et authentification du compte LDAP vérifiées."
+					: "Connexion LDAP sans chiffrement et accès en lecture vérifiés. Les identifiants et les échanges ne sont pas protégés par TLS.",
+				DateTimeOffset.UtcNow);
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
@@ -87,7 +104,7 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		catch (LdapException)
 		{
 			return new IntegrationConnectionStatus("Active Directory", false,
-				"Connexion LDAPS ou authentification refusée. Vérifiez le réseau, le certificat, les droits de l’identité IIS et la base LDAP.", DateTimeOffset.UtcNow);
+				"Connexion LDAP(S) ou authentification refusée. Vérifiez le serveur, le protocole, les identifiants et la base LDAP.", DateTimeOffset.UtcNow);
 		}
 		catch (DirectoryOperationException)
 		{
@@ -102,16 +119,24 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		catch (OperationCanceledException)
 		{
 			return new IntegrationConnectionStatus("Active Directory", false,
-				"Le délai de connexion LDAPS est dépassé.", DateTimeOffset.UtcNow);
+				"Le délai de connexion LDAP(S) est dépassé.", DateTimeOffset.UtcNow);
 		}
 	}
 
-	private InventorySourceResult Search(string host, int port, string searchBaseDn, string hostname, CancellationToken cancellationToken)
+	private InventorySourceResult Search(
+		string host,
+		int port,
+		bool useTls,
+		string username,
+		string password,
+		string searchBaseDn,
+		string hostname,
+		CancellationToken cancellationToken)
 	{
 		try
 		{
 			cancellationToken.ThrowIfCancellationRequested();
-			using var connection = CreateConnection(host, port);
+			using var connection = CreateConnection(host, port, useTls, username, password);
 			connection.Bind();
 			cancellationToken.ThrowIfCancellationRequested();
 
@@ -150,7 +175,12 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 
 			var fields = MapFields(matches[0]);
 			return new InventorySourceResult("Active Directory", true, true, true,
-				fields.Count == 0 ? "Compte ordinateur trouvé, mais aucune propriété exploitable n’a été renvoyée." : "Compte ordinateur trouvé via LDAPS avec l’identité Windows du processus.", fields);
+				fields.Count == 0
+					? "Compte ordinateur trouvé, mais aucune propriété exploitable n’a été renvoyée."
+					: useTls
+						? string.IsNullOrWhiteSpace(username) ? "Compte ordinateur trouvé via LDAPS avec l’identité Windows du processus." : "Compte ordinateur trouvé via LDAPS avec le compte configuré."
+						: "Compte ordinateur trouvé via LDAP sans chiffrement. Les échanges ne sont pas protégés par TLS.",
+				fields);
 		}
 		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
 		{
@@ -159,7 +189,7 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		catch (LdapException)
 		{
 			return new InventorySourceResult("Active Directory", true, false, false,
-				"La recherche AD a échoué. Vérifiez LDAPS, le certificat, les droits de lecture et la base de recherche.", []);
+				"La recherche AD a échoué. Vérifiez le serveur, le protocole, le certificat si TLS est utilisé, les identifiants et la base de recherche.", []);
 		}
 		catch (DirectoryOperationException)
 		{
@@ -196,26 +226,33 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 	private static string? GetAttribute(SearchResultEntry entry, string name) =>
 		entry.Attributes[name]?.GetValues(typeof(string)).Cast<string>().FirstOrDefault();
 
-	private static LdapConnection CreateConnection(string host, int port)
+	private static LdapConnection CreateConnection(string host, int port, bool useTls, string username, string password)
 	{
 		var identifier = new LdapDirectoryIdentifier(host, port, fullyQualifiedDnsHostName: true, connectionless: false);
+		var useSimpleBind = !string.IsNullOrWhiteSpace(username);
 		var connection = new LdapConnection(identifier)
 		{
-			AuthType = AuthType.Negotiate,
+			AuthType = useSimpleBind ? AuthType.Basic : AuthType.Negotiate,
 			Timeout = TimeSpan.FromSeconds(12)
 		};
+		if (useSimpleBind)
+		{
+			connection.Credential = new NetworkCredential(username, password);
+		}
 		connection.SessionOptions.ProtocolVersion = 3;
-		connection.SessionOptions.SecureSocketLayer = true;
+		connection.SessionOptions.SecureSocketLayer = useTls;
 		connection.SessionOptions.ReferralChasing = ReferralChasingOptions.None;
 		return connection;
 	}
 
-	private static bool TryParseLdapServer(string configured, out string host, out int port)
+	private static bool TryParseLdapServer(string configured, out string host, out int port, out bool useTls)
 	{
 		host = string.Empty;
-		port = 636;
+		port = 389;
+		useTls = false;
 		if (!Uri.TryCreate(configured, UriKind.Absolute, out var uri)
-			|| !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase)
+			|| (!string.Equals(uri.Scheme, "ldap", StringComparison.OrdinalIgnoreCase)
+				&& !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase))
 			|| !string.IsNullOrEmpty(uri.UserInfo)
 			|| !string.IsNullOrEmpty(uri.Query)
 			|| !string.IsNullOrEmpty(uri.Fragment)
@@ -224,8 +261,9 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 			return false;
 		}
 
+		useTls = string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase);
 		host = uri.Host;
-		port = uri.IsDefaultPort ? 636 : uri.Port;
+		port = uri.IsDefaultPort ? useTls ? 636 : 389 : uri.Port;
 		return true;
 	}
 

@@ -66,7 +66,9 @@ public sealed class IntegrationConnectorSettingsManager(
 					HasSecret(stored, GlpiKey, "clientSecret", _fallback.Glpi.ClientSecret),
 					HasSecret(stored, GlpiKey, "password", _fallback.Glpi.Password)),
 				new MecmConnectorAdminSettings(runtime.Mecm.AdminServiceUrl),
-				new ActiveDirectoryConnectorAdminSettings(runtime.ActiveDirectory.LdapServer, runtime.ActiveDirectory.SearchBaseDn),
+				new ActiveDirectoryConnectorAdminSettings(runtime.ActiveDirectory.LdapServer, runtime.ActiveDirectory.SearchBaseDn,
+					runtime.ActiveDirectory.Username,
+					HasSecret(stored, ActiveDirectoryKey, "password", _fallback.ActiveDirectory.Password)),
 				new VCenterConnectorAdminSettings(runtime.VCenter.BaseUrl, runtime.VCenter.Username,
 					HasSecret(stored, VCenterKey, "password", _fallback.VCenter.Password)),
 				new NutanixConnectorAdminSettings(runtime.Nutanix.BaseUrl, runtime.Nutanix.Username,
@@ -124,17 +126,21 @@ public sealed class IntegrationConnectorSettingsManager(
 
 	public Task<IntegrationConnectorSettingsResult> SaveActiveDirectoryAsync(ActiveDirectoryRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
 	{
-		if (!TryValidateLdapsEndpoint(settings.LdapServer, out var error)
+		if (!TryValidateLdapEndpoint(settings.LdapServer, out var error)
 			|| string.IsNullOrWhiteSpace(settings.SearchBaseDn)
 			|| settings.SearchBaseDn.Trim().Length > 2048
+			|| settings.Username.Trim().Length > 256
+			|| settings.Password.Length > 2000
+			|| (!string.IsNullOrWhiteSpace(settings.Password) && string.IsNullOrWhiteSpace(settings.Username))
 			|| string.IsNullOrWhiteSpace(modifiedBy)
 			|| modifiedBy.Trim().Length > 256)
 		{
 			return Task.FromResult(new IntegrationConnectorSettingsResult(false,
-				error ?? "Saisissez une URL LDAPS valide, une base de recherche LDAP et une identité administrateur valide."));
+				error ?? "Saisissez une URL LDAP/LDAPS valide et une base de recherche. Pour utiliser un compte LDAP, renseignez son identifiant et son mot de passe."));
 		}
 
-		return SaveAsync(ActiveDirectoryKey, settings.LdapServer, settings.SearchBaseDn, string.Empty, null, modifiedBy, cancellationToken);
+		return SaveAsync(ActiveDirectoryKey, settings.LdapServer, settings.SearchBaseDn, settings.Username,
+			new Dictionary<string, string?> { ["password"] = settings.Password }, modifiedBy, cancellationToken);
 	}
 
 	public Task<IntegrationConnectorSettingsResult> SaveVCenterAsync(VCenterRuntimeSettings settings, string modifiedBy, CancellationToken cancellationToken = default)
@@ -203,6 +209,14 @@ public sealed class IntegrationConnectorSettingsManager(
 						credentials[key] = value;
 					}
 				}
+			}
+
+			if (connectorKey == ActiveDirectoryKey
+				&& !string.IsNullOrWhiteSpace(username)
+				&& string.IsNullOrWhiteSpace(credentials.GetValueOrDefault("password"))
+				&& string.IsNullOrWhiteSpace(_fallback.ActiveDirectory.Password))
+			{
+				return new IntegrationConnectorSettingsResult(false, "Un mot de passe est requis pour le compte LDAP. Laissez le champ vide uniquement pour conserver un mot de passe déjà enregistré ou fourni par l’hôte.");
 			}
 
 			if (connectorKey == GlpiKey
@@ -283,7 +297,9 @@ public sealed class IntegrationConnectorSettingsManager(
 			new MecmRuntimeSettings(GetValue(stored, MecmKey, entity => entity.BaseUrl, _fallback.Mecm.AdminServiceUrl)),
 			new ActiveDirectoryRuntimeSettings(
 				GetValue(stored, ActiveDirectoryKey, entity => entity.BaseUrl, _fallback.ActiveDirectory.LdapServer),
-				GetValue(stored, ActiveDirectoryKey, entity => entity.ClientId, _fallback.ActiveDirectory.SearchBaseDn)),
+				GetValue(stored, ActiveDirectoryKey, entity => entity.ClientId, _fallback.ActiveDirectory.SearchBaseDn),
+				GetValue(stored, ActiveDirectoryKey, entity => entity.Username, _fallback.ActiveDirectory.Username),
+				GetCredentials(stored, ActiveDirectoryKey).GetValueOrDefault("password") ?? _fallback.ActiveDirectory.Password),
 			new VCenterRuntimeSettings(
 				GetValue(stored, VCenterKey, entity => entity.BaseUrl, _fallback.VCenter.BaseUrl),
 				GetValue(stored, VCenterKey, entity => entity.Username, _fallback.VCenter.Username),
@@ -297,7 +313,8 @@ public sealed class IntegrationConnectorSettingsManager(
 	private IntegrationRuntimeSettings FromFallbackOptions() => new(
 		new GlpiRuntimeSettings(_fallback.Glpi.BaseUrl, _fallback.Glpi.ClientId, _fallback.Glpi.ClientSecret, _fallback.Glpi.Username, _fallback.Glpi.Password),
 		new MecmRuntimeSettings(_fallback.Mecm.AdminServiceUrl),
-		new ActiveDirectoryRuntimeSettings(_fallback.ActiveDirectory.LdapServer, _fallback.ActiveDirectory.SearchBaseDn),
+		new ActiveDirectoryRuntimeSettings(_fallback.ActiveDirectory.LdapServer, _fallback.ActiveDirectory.SearchBaseDn,
+			_fallback.ActiveDirectory.Username, _fallback.ActiveDirectory.Password),
 		new VCenterRuntimeSettings(_fallback.VCenter.BaseUrl, _fallback.VCenter.Username, _fallback.VCenter.Password),
 		new NutanixRuntimeSettings(_fallback.Nutanix.BaseUrl, _fallback.Nutanix.Username, _fallback.Nutanix.Password));
 
@@ -331,18 +348,19 @@ public sealed class IntegrationConnectorSettingsManager(
 		!string.IsNullOrWhiteSpace(GetCredentials(stored, key).GetValueOrDefault(credentialName))
 		|| !string.IsNullOrWhiteSpace(fallback);
 
-	private static bool TryValidateLdapsEndpoint(string endpoint, out string? error)
+	private static bool TryValidateLdapEndpoint(string endpoint, out string? error)
 	{
 		if (string.IsNullOrWhiteSpace(endpoint)
 			|| endpoint.Trim().Length > 500
 			|| !Uri.TryCreate(endpoint, UriKind.Absolute, out var uri)
-			|| !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase)
+			|| (!string.Equals(uri.Scheme, "ldap", StringComparison.OrdinalIgnoreCase)
+				&& !string.Equals(uri.Scheme, "ldaps", StringComparison.OrdinalIgnoreCase))
 			|| !string.IsNullOrEmpty(uri.UserInfo)
 			|| !string.IsNullOrEmpty(uri.Query)
 			|| !string.IsNullOrEmpty(uri.Fragment)
 			|| uri.AbsolutePath != "/")
 		{
-			error = "Le serveur LDAP doit être une URL LDAPS valide, par exemple ldaps://ad.exemple.intra:636 (sans identifiants ni chemin).";
+			error = "Le serveur doit être une URL LDAP ou LDAPS valide, par exemple ldap://ad.exemple.intra:389 ou ldaps://ad.exemple.intra:636.";
 			return false;
 		}
 

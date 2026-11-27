@@ -36,11 +36,14 @@
 			<MudTabs Rounded="true" Border="true" Elevation="0" TabPanelsClass="pa-4">
 				<MudTabPanel Text="Active Directory">
 					<MudPaper Class="admin-card pa-5" Elevation="0">
-						<MudText Typo="Typo.subtitle1" GutterBottom="true">Active Directory — LDAP sécurisé (LDAPS)</MudText>
-						<MudText Typo="Typo.body2" Class="mb-4">La recherche utilise l’identité Windows du processus (pool IIS), sans mot de passe AD stocké. Saisissez l’URL LDAPS et la base LDAP à parcourir ; le certificat du contrôleur doit être approuvé par le serveur applicatif.</MudText>
+						<MudText Typo="Typo.subtitle1" GutterBottom="true">Active Directory — LDAP / LDAPS</MudText>
+						<MudText Typo="Typo.body2" Class="mb-4">Saisissez le serveur et la base LDAP. Le préfixe de l’URL choisit le protocole : ldaps:// pour TLS (recommandé), ldap:// pour une connexion non chiffrée. Laissez le compte vide pour utiliser l’identité Windows du processus IIS.</MudText>
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-4">LDAP sans TLS transmet le login, le mot de passe et les données en clair sur le réseau. N’utilisez ldap:// que sur un réseau de confiance isolé ; préférez LDAPS.</MudAlert>
 						<MudGrid Spacing="2">
-							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapServer" Label="Serveur LDAP (URL LDAPS)" Placeholder="ldaps://ad.exemple.intra:636" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
+							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapServer" Label="Serveur LDAP" Placeholder="ldaps://ad.exemple.intra:636 ou ldap://ad.exemple.intra:389" Variant="Variant.Outlined" MaxLength="500" Required="true" /></MudItem>
 							<MudItem xs="12"><MudTextField T="string" @bind-Value="_ldapSearchBaseDn" Label="Base de recherche (Search Base DN)" Placeholder="OU=Serveurs,DC=exemple,DC=intra" Variant="Variant.Outlined" MaxLength="2048" Required="true" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_ldapUsername" Label="Login LDAP (facultatif)" Placeholder="COMPTE\\svc-inventaire ou svc-inventaire@exemple.intra" Variant="Variant.Outlined" MaxLength="256" /></MudItem>
+							<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_ldapPassword" Label="Mot de passe LDAP" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_connectorSettings?.ActiveDirectory.HasPassword == true ? "Laisser vide pour conserver le mot de passe" : "Saisir le mot de passe")" /></MudItem>
 						</MudGrid>
 						<div class="admin-actions mt-4">
 							<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_savingActiveDirectory || _connectorSettings?.CanSaveToDatabase != true" OnClick="SaveActiveDirectorySettingsAsync">@(_savingActiveDirectory ? "Enregistrement…" : "Enregistrer Active Directory")</MudButton>
@@ -277,6 +280,8 @@
 	private string _mecmAdminServiceUrl = string.Empty;
 	private string _ldapServer = string.Empty;
 	private string _ldapSearchBaseDn = string.Empty;
+	private string _ldapUsername = string.Empty;
+	private string _ldapPassword = string.Empty;
 	private string _vCenterBaseUrl = string.Empty;
 	private string _vCenterUsername = string.Empty;
 	private string _vCenterPassword = string.Empty;
@@ -314,6 +319,7 @@
 		_mecmAdminServiceUrl = _connectorSettings.Mecm.AdminServiceUrl;
 		_ldapServer = _connectorSettings.ActiveDirectory.LdapServer;
 		_ldapSearchBaseDn = _connectorSettings.ActiveDirectory.SearchBaseDn;
+		_ldapUsername = _connectorSettings.ActiveDirectory.Username;
 		_vCenterBaseUrl = _connectorSettings.VCenter.BaseUrl;
 		_vCenterUsername = _connectorSettings.VCenter.Username;
 		_nutanixBaseUrl = _connectorSettings.Nutanix.BaseUrl;
@@ -386,7 +392,8 @@
 		try
 		{
 			_activeDirectorySaveResult = await ConnectorSettingsManager.SaveActiveDirectoryAsync(
-				new ActiveDirectoryRuntimeSettings(_ldapServer, _ldapSearchBaseDn), await GetCurrentUserNameAsync());
+				new ActiveDirectoryRuntimeSettings(_ldapServer, _ldapSearchBaseDn, _ldapUsername, _ldapPassword), await GetCurrentUserNameAsync());
+			_ldapPassword = string.Empty;
 			if (_activeDirectorySaveResult.IsSuccess)
 			{
 				await LoadConnectorSettingsAsync();
