@@ -44,7 +44,7 @@
 					<MudPaper Class="pa-4" Elevation="1">
 						<div class="d-flex flex-wrap justify-space-between align-center ga-3">
 							<div>
-								<MudText Typo="Typo.h6">Dossier @draft.CaseNumber</MudText>
+								<MudText Typo="Typo.h6">Dossier @draft.CaseNumber @if (string.Equals(draft.CaseNumber, "DEMO", StringComparison.OrdinalIgnoreCase)) { <MudChip T="string" Size="Size.Small" Color="Color.Warning" Variant="Variant.Outlined">Données fictives</MudChip> }</MudText>
 								<MudText Typo="Typo.body2">Hostname : @draft.Hostname</MudText>
 								<MudText Typo="Typo.caption">Enregistré le @draft.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudText>
 							</div>

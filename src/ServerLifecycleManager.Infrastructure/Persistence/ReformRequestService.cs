@@ -45,9 +45,11 @@ public sealed class ReformRequestService(
 		{
 			var caseNumber = command.CaseNumber.Trim();
 			var hostname = command.Hostname.Trim();
-			var caseNumberKey = caseNumber.ToUpperInvariant();
+			var isDemo = string.Equals(caseNumber, "DEMO", StringComparison.OrdinalIgnoreCase);
+			// Le dossier DEMO peut être recréé à volonté pour rejouer la chaîne : sa clé d’unicité est rendue unique.
+			var caseNumberKey = isDemo ? $"DEMO#{Guid.NewGuid():N}" : caseNumber.ToUpperInvariant();
 			var hostnameKey = hostname.ToUpperInvariant();
-			var exists = await dbContext.ReformRequests.AnyAsync(request =>
+			var exists = !isDemo && await dbContext.ReformRequests.AnyAsync(request =>
 				request.CaseNumberKey == caseNumberKey && request.HostnameKey == hostnameKey, cancellationToken);
 			if (exists)
 			{
@@ -76,7 +78,7 @@ public sealed class ReformRequestService(
 			dbContext.ReformRequests.Add(request);
 			dbContext.AuditLogs.Add(new AuditLogEntity
 			{
-				Action = "Fiche de réforme créée",
+				Action = isDemo ? "Fiche de réforme DEMO créée" : "Fiche de réforme créée",
 				EntityName = "ReformRequest",
 				EntityId = request.Id.ToString("D"),
 				UserName = request.CreatedBy,

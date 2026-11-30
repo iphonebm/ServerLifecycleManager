@@ -54,7 +54,7 @@
 					<MudText Typo="Typo.subtitle1" id="reform-preview-title">@(_isDemoPreview ? "Fiche de réforme — démonstration" : "Fiche de réforme — aperçu des sources disponibles, non enregistré")</MudText>
 					@if (_isDemoPreview)
 					{
-						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">Données entièrement fictives pour la démonstration de DAM. Aucune source réelle n’a été interrogée et cette fiche ne peut pas être enregistrée.</MudAlert>
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-3">@(_isDemoCase ? "Dossier DEMO : données entièrement fictives, aucune source réelle n’a été interrogée. La fiche peut être enregistrée pour tester toute la chaîne du workflow dans « Mes brouillons » ; aucune action réelle n’est exécutée." : "Données entièrement fictives pour la démonstration de DAM. Aucune source réelle n’a été interrogée et cette fiche ne peut pas être enregistrée.")</MudAlert>
 					}
 					<div class="reform-preview-summary">
 						<span><strong>Dossier :</strong> @_caseNumber</span>
@@ -136,8 +136,8 @@
 						}
 					</MudPaper>
 					<div class="reform-save-actions">
-						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_isDemoPreview || _isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
-							@(_isDemoPreview ? "Enregistrement désactivé pour la démo" : _isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
+						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="(_isDemoPreview && !_isDemoCase) || _isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
+							@(_isDemoPreview && !_isDemoCase ? "Enregistrement désactivé pour la démo" : _isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
 						</MudButton>
 						@if (_savedRequestId.HasValue)
 						{
@@ -181,6 +181,7 @@
 	private bool _isLoading;
 	private bool _isSaving;
 	private bool _isDemoPreview;
+	private bool _isDemoCase;
 	private bool _isVirtualMachine;
 	private int _virtualMachineDelayDays;
 	private string? _diagnosticCopyMessage;
@@ -205,6 +206,7 @@
 		_createResult = null;
 		_savedRequestId = null;
 		_isDemoPreview = false;
+		_isDemoCase = false;
 		_isVirtualMachine = false;
 		_virtualMachineDelayDays = 0;
 
@@ -223,9 +225,11 @@
 			return;
 		}
 
-		if (string.Equals(_hostname, "DAM", StringComparison.OrdinalIgnoreCase))
+		_isDemoCase = string.Equals(_caseNumber, "DEMO", StringComparison.OrdinalIgnoreCase);
+		if (_isDemoCase || string.Equals(_hostname, "DAM", StringComparison.OrdinalIgnoreCase))
 		{
 			_isDemoPreview = true;
+			_isVirtualMachine = _isDemoCase;
 			_preview = CreateDemoResult(_hostname);
 			UpdateInventorySummary(_preview);
 			return;
@@ -308,7 +312,7 @@
 
 	private async Task CreateDraftAsync()
 	{
-		if (_isDemoPreview || _preview is null || _isSaving)
+		if ((_isDemoPreview && !_isDemoCase) || _preview is null || _isSaving)
 		{
 			return;
 		}

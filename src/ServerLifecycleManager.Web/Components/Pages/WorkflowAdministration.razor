@@ -71,7 +71,7 @@ else
 			var step = _edit.Steps[index];
 			var position = index;
 			<MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
-				<MudGrid Spacing="2" AlignItems="Center">
+				<MudGrid Spacing="2">
 					<MudItem xs="12" md="4"><MudTextField @bind-Value="step.Name" Label="@($"Étape {position + 1}")" MaxLength="150" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
 					<MudItem xs="6" md="2">
 						<MudSelect T="string" @bind-Value="step.Mode" Label="Mode" Variant="Variant.Outlined" Margin="Margin.Dense">
