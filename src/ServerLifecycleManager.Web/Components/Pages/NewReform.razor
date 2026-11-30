@@ -183,7 +183,7 @@
 	private bool _isDemoPreview;
 	private bool _isDemoCase;
 	private bool _isVirtualMachine;
-	private int _virtualMachineDelayDays;
+	private int _virtualMachineDelayDays = 15;
 	private string? _diagnosticCopyMessage;
 	private DateTimeOffset? _lookupErrorAtUtc;
 	private ServerInventoryLookupResult? _preview;
@@ -208,7 +208,7 @@
 		_isDemoPreview = false;
 		_isDemoCase = false;
 		_isVirtualMachine = false;
-		_virtualMachineDelayDays = 0;
+		_virtualMachineDelayDays = 15;
 
 		_caseNumber = _caseNumber.Trim();
 		_hostname = _hostname.Trim();

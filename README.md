@@ -68,7 +68,7 @@ Lors de la création d’un brouillon, cochez « Cette fiche concerne une machin
 
 ### Workflows (administration)
 
-L’onglet **Workflows** de l’administration (groupe `SRVREF_ADMIN`, contrôlé aussi côté service) permet de créer, modifier, activer/désactiver et supprimer plusieurs workflows, chacun associé à un type de machine (Tous, Virtuelle, Physique). Chaque workflow contient de 1 à 30 étapes ordonnées avec nom, description, mode (manuel ou automatique, ce dernier restant en « WorkInProgress »), caractère obligatoire et groupe AD responsable. Les actions sont journalisées dans `AuditLogs`. Ces définitions sont stockées dans `WorkflowDefinitions` et `WorkflowSteps` (migration `AddWorkflowDefinitions`) ; le suivi de l’étape 1 VM ci-dessus n’en dépend pas encore.
+L’onglet **Workflows** de l’administration (groupe `SRVREF_ADMIN`, contrôlé aussi côté service) permet de créer, modifier, activer/désactiver et supprimer plusieurs workflows, chacun associé à un type de machine (Tous, Virtuelle, Physique). Chaque workflow contient de 1 à 30 étapes ordonnées avec nom, description, mode (manuel ou automatique, ce dernier restant en « WorkInProgress »), caractère obligatoire et groupe AD responsable. Les actions sont journalisées dans `AuditLogs`. La migration `SeedDefaultVirtualMachineWorkflow` ajoute un modèle modifiable pour l’étape 1 VM, sans modifier les brouillons existants. Le délai proposé à la création est de 15 jours, modifiable entre 0 et 30 jours. Ces définitions sont stockées dans `WorkflowDefinitions` et `WorkflowSteps` ; le suivi de l’étape 1 VM ci-dessus n’en dépend pas encore : modifier un workflow ne modifie donc pas les étapes, les autorisations ou la progression des demandes.
 
 ### SQL Server
 
