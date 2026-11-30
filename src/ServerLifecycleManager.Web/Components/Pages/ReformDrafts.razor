@@ -76,6 +76,32 @@
 							{
 								<MudDivider Class="my-4" />
 								<MudText Typo="Typo.subtitle1">Informations enregistrées</MudText>
+								@if (details.VirtualMachineStageOne is { } stage)
+								{
+									<MudPaper Class="inventory-summary mb-4" Elevation="0">
+										<MudText Typo="Typo.subtitle1">Étape 1 — machine virtuelle (manuel)</MudText>
+										<MudText Typo="Typo.body2">Automatisation : WorkInProgress. Ces confirmations ne réalisent aucune action sur la VM ou la supervision.</MudText>
+										<MudText Typo="Typo.body2">Délai : @stage.DelayDays jour(s), à partir de la confirmation de l’extinction. Aucune suppression automatique.</MudText>
+										@if (_stageResults.TryGetValue(draft.Id, out var stageResult))
+										{
+											<MudAlert Severity="@(stageResult.IsSuccess ? Severity.Success : Severity.Error)" Dense="true" Class="mt-2">@stageResult.Message</MudAlert>
+										}
+										<MudText Typo="Typo.body2" Class="mt-3">1.1 Sauvegarder le serveur : @StageStatus(stage.BackupConfirmedAtUtc)</MudText>
+										@if (stage.BackupConfirmedAtUtc is null) { <MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Disabled="_confirmingStage" OnClick="() => ConfirmStageAsync(draft.Id, VirtualMachineStageOneAction.ConfirmBackup)">Confirmer la sauvegarde</MudButton> }
+										<MudText Typo="Typo.body2" Class="mt-3">1.2 Mettre la supervision en pause : @StageStatus(stage.MonitoringPausedAtUtc)</MudText>
+										@if (stage.MonitoringPausedAtUtc is null) { <MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Disabled="@(_confirmingStage || stage.BackupConfirmedAtUtc is null)" OnClick="() => ConfirmStageAsync(draft.Id, VirtualMachineStageOneAction.ConfirmMonitoringPause)">Confirmer la pause</MudButton> }
+										<MudText Typo="Typo.body2" Class="mt-3">1.3 Éteindre le serveur : @StageStatus(stage.ShutdownConfirmedAtUtc)</MudText>
+										@if (stage.ShutdownConfirmedAtUtc is null) { <MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Disabled="@(_confirmingStage || stage.MonitoringPausedAtUtc is null)" OnClick="() => ConfirmStageAsync(draft.Id, VirtualMachineStageOneAction.ConfirmShutdown)">Confirmer l’extinction maintenant</MudButton> }
+										@if (stage.ShutdownConfirmedAtUtc is { } shutdown && stage.PlannedDeletionAtUtc is { } planned)
+										{
+											<MudText Typo="Typo.body2" Class="mt-3">Déplacer manuellement la VM dans <strong>ReformeEnCours</strong>, puis ajouter à sa note :</MudText>
+											<MudText Typo="Typo.body2">Dossier : @details.CaseNumber — Extinction confirmée : @shutdown.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") — Suppression prévue : @planned.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</MudText>
+											<MudText Typo="Typo.body2">Déplacement et note : @StageStatus(stage.PlacementConfirmedAtUtc)</MudText>
+											@if (stage.PlacementConfirmedAtUtc is null) { <MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Disabled="_confirmingStage" OnClick="() => ConfirmStageAsync(draft.Id, VirtualMachineStageOneAction.ConfirmPlacementAndNote)">Confirmer le déplacement et la note</MudButton> }
+											<MudText Typo="Typo.body2" Class="mt-3">1.4 Fin du délai : @planned.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</MudText>
+										}
+									</MudPaper>
+								}
 								<MudText Typo="Typo.body2" Class="mb-3">Collecte de l’inventaire : @details.Inventory.CollectedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")</MudText>
 								@if (details.Inventory.Persistence is { } persistence)
 								{
@@ -102,6 +128,8 @@
 
 @code {
 	private bool _isLoading;
+	private bool _confirmingStage;
+	private readonly Dictionary<Guid, ReformDraftOperationResult> _stageResults = [];
 	private Guid? _confirmDeleteId;
 	private Guid? _deletingId;
 	private Guid? _loadingDetailsId;
@@ -159,6 +187,29 @@
 	}
 
 	private ReformDraftDetailsResult? GetDetails(Guid requestId) => _draftDetails.GetValueOrDefault(requestId);
+
+	private static string StageStatus(DateTimeOffset? timestamp) => timestamp is { } value
+		? $"Confirmé le {value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")}"
+		: "À confirmer";
+
+	private async Task ConfirmStageAsync(Guid requestId, VirtualMachineStageOneAction action)
+	{
+		if (_confirmingStage) return;
+		_confirmingStage = true;
+		try
+		{
+			var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			_stageResults[requestId] = await ReformRequestService.ConfirmVirtualMachineActionAsync(requestId, action, state.User);
+			if (_stageResults[requestId].IsSuccess && state.User.Identity?.Name is { } name)
+			{
+				_draftDetails[requestId] = await ReformRequestService.GetMyDraftDetailsAsync(requestId, name);
+			}
+		}
+		finally
+		{
+			_confirmingStage = false;
+		}
+	}
 
 	private static IReadOnlyList<InventorySourceResult> GetInventorySources(ServerInventoryLookupResult inventory) =>
 		[inventory.Glpi, inventory.Mecm, inventory.ActiveDirectory, inventory.Dns, inventory.VCenter, inventory.Nutanix];

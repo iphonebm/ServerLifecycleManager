@@ -180,3 +180,19 @@ END;
 COMMIT;
 GO
 
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261130153553_AddVirtualMachineStageOne')
+BEGIN
+    ALTER TABLE [ReformRequests] ADD [BackupConfirmedAtUtc] datetimeoffset NULL,
+        [MonitoringPausedAtUtc] datetimeoffset NULL,
+        [PlacementConfirmedAtUtc] datetimeoffset NULL,
+        [ShutdownConfirmedAtUtc] datetimeoffset NULL,
+        [VirtualMachineDelayDays] int NULL;
+    ALTER TABLE [ReformRequests] ADD CONSTRAINT [CK_ReformRequests_VmDelayDays]
+        CHECK ([VirtualMachineDelayDays] IS NULL OR [VirtualMachineDelayDays] BETWEEN 0 AND 30);
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261130153553_AddVirtualMachineStageOne', N'10.0.12');
+END;
+COMMIT;
+GO
+

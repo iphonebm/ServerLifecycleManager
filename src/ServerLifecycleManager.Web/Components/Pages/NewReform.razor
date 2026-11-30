@@ -125,6 +125,16 @@
 							<InventorySourcePanel Result="_preview.Nutanix" />
 						</MudItem>
 					</MudGrid>
+					<MudPaper Class="inventory-summary" Elevation="0">
+						<MudText Typo="Typo.subtitle1">Étape 1 — réforme d’une machine virtuelle</MudText>
+					<MudCheckBox T="bool" @bind-Value="_isVirtualMachine" Label="Cette fiche concerne une machine virtuelle" Color="Color.Primary" Disabled="_savedRequestId.HasValue" />
+						@if (_isVirtualMachine)
+						{
+							<MudText Typo="Typo.body2">1.1 Sauvegarde ; 1.2 mise en pause de la supervision ; 1.3 extinction, déplacement vers ReformeEnCours et mise à jour de la note ; 1.4 délai avant suppression prévue.</MudText>
+							<MudNumericField T="int" @bind-Value="_virtualMachineDelayDays" Label="Délai après confirmation de l’extinction (jours)" Variant="Variant.Outlined" Min="0" Max="30" Disabled="_savedRequestId.HasValue" />
+							<MudText Typo="Typo.caption">Suivi manuel uniquement. Exécution automatique : WorkInProgress. Aucune suppression automatique.</MudText>
+						}
+					</MudPaper>
 					<div class="reform-save-actions">
 						<MudButton Variant="Variant.Filled" Color="Color.Success" Disabled="_isDemoPreview || _isSaving || _savedRequestId.HasValue" OnClick="CreateDraftAsync">
 							@(_isDemoPreview ? "Enregistrement désactivé pour la démo" : _isSaving ? "Enregistrement…" : _savedRequestId.HasValue ? "Fiche enregistrée" : "Enregistrer la fiche brouillon")
@@ -171,6 +181,8 @@
 	private bool _isLoading;
 	private bool _isSaving;
 	private bool _isDemoPreview;
+	private bool _isVirtualMachine;
+	private int _virtualMachineDelayDays;
 	private string? _diagnosticCopyMessage;
 	private DateTimeOffset? _lookupErrorAtUtc;
 	private ServerInventoryLookupResult? _preview;
@@ -193,6 +205,8 @@
 		_createResult = null;
 		_savedRequestId = null;
 		_isDemoPreview = false;
+		_isVirtualMachine = false;
+		_virtualMachineDelayDays = 0;
 
 		_caseNumber = _caseNumber.Trim();
 		_hostname = _hostname.Trim();
@@ -308,7 +322,8 @@
 				_caseNumber,
 				_preview.Hostname,
 				_preview,
-				authenticationState.User.Identity?.Name ?? string.Empty));
+				authenticationState.User.Identity?.Name ?? string.Empty,
+				_isVirtualMachine ? _virtualMachineDelayDays : null));
 			_savedRequestId = _createResult.RequestId;
 		}
 		finally

@@ -6,7 +6,8 @@ public sealed record CreateReformRequestCommand(
 	string CaseNumber,
 	string Hostname,
 	ServerInventoryLookupResult Inventory,
-	string CreatedBy);
+	string CreatedBy,
+	int? VirtualMachineDelayDays = null);
 
 public sealed record CreateReformRequestResult(
 	bool IsSuccess,
@@ -41,7 +42,26 @@ public sealed record ReformDraftDetails(
 	string CaseNumber,
 	string Hostname,
 	DateTimeOffset CreatedAtUtc,
-	ServerInventoryLookupResult Inventory);
+	ServerInventoryLookupResult Inventory,
+	VirtualMachineStageOne? VirtualMachineStageOne);
+
+public sealed record VirtualMachineStageOne(
+	int DelayDays,
+	DateTimeOffset? BackupConfirmedAtUtc,
+	DateTimeOffset? MonitoringPausedAtUtc,
+	DateTimeOffset? ShutdownConfirmedAtUtc,
+	DateTimeOffset? PlacementConfirmedAtUtc)
+{
+	public DateTimeOffset? PlannedDeletionAtUtc => ShutdownConfirmedAtUtc?.AddDays(DelayDays);
+}
+
+public enum VirtualMachineStageOneAction
+{
+	ConfirmBackup,
+	ConfirmMonitoringPause,
+	ConfirmShutdown,
+	ConfirmPlacementAndNote
+}
 
 public sealed record ReformDraftDetailsResult(
 	bool IsSuccess,
@@ -67,6 +87,12 @@ public interface IReformRequestService
 
 	Task<RecentReformRequestsResult> GetRecentRequestsAsync(
 		int count = 10,
+		CancellationToken cancellationToken = default);
+
+	Task<ReformDraftOperationResult> ConfirmVirtualMachineActionAsync(
+		Guid requestId,
+		VirtualMachineStageOneAction action,
+		System.Security.Claims.ClaimsPrincipal user,
 		CancellationToken cancellationToken = default);
 
 	Task<ReformDraftOperationResult> DeleteDraftAsync(

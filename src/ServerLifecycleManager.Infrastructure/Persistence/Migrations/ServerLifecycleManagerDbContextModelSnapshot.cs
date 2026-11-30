@@ -76,13 +76,13 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<DateTimeOffset>("ModifiedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("ModifiedBy")
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
-
-                    b.Property<DateTimeOffset>("ModifiedAtUtc")
-                        .HasColumnType("datetimeoffset");
 
                     b.Property<string>("ProtectedCredentials")
                         .IsRequired()
@@ -131,6 +131,9 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<DateTimeOffset?>("BackupConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("CaseNumber")
                         .IsRequired()
                         .HasMaxLength(50)
@@ -163,10 +166,22 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         .HasMaxLength(253)
                         .HasColumnType("nvarchar(253)");
 
+                    b.Property<DateTimeOffset?>("MonitoringPausedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("PlacementConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<DateTimeOffset?>("ShutdownConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
+
+                    b.Property<int?>("VirtualMachineDelayDays")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 
@@ -175,7 +190,10 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                     b.HasIndex("CaseNumberKey", "HostnameKey")
                         .IsUnique();
 
-                    b.ToTable("ReformRequests", (string)null);
+                    b.ToTable("ReformRequests", null, t =>
+                        {
+                            t.HasCheckConstraint("CK_ReformRequests_VmDelayDays", "[VirtualMachineDelayDays] IS NULL OR [VirtualMachineDelayDays] BETWEEN 0 AND 30");
+                        });
                 });
 
             modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.SmtpGatewayConfigurationEntity", b =>

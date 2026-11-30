@@ -52,7 +52,7 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 		audit.HasIndex(entry => entry.CreatedAtUtc);
 
 		var reform = modelBuilder.Entity<ReformRequestEntity>();
-		reform.ToTable("ReformRequests");
+		reform.ToTable("ReformRequests", table => table.HasCheckConstraint("CK_ReformRequests_VmDelayDays", "[VirtualMachineDelayDays] IS NULL OR [VirtualMachineDelayDays] BETWEEN 0 AND 30"));
 		reform.HasKey(request => request.Id);
 		reform.Property(request => request.CaseNumber).HasMaxLength(50).IsRequired();
 		reform.Property(request => request.CaseNumberKey).HasMaxLength(50).IsRequired();
@@ -92,6 +92,11 @@ public sealed class ReformRequestEntity
 	public string HostnameKey { get; set; } = string.Empty;
 	public string Status { get; set; } = "Brouillon";
 	public string EnrichmentSnapshotJson { get; set; } = string.Empty;
+	public int? VirtualMachineDelayDays { get; set; }
+	public DateTimeOffset? BackupConfirmedAtUtc { get; set; }
+	public DateTimeOffset? MonitoringPausedAtUtc { get; set; }
+	public DateTimeOffset? ShutdownConfirmedAtUtc { get; set; }
+	public DateTimeOffset? PlacementConfirmedAtUtc { get; set; }
 	public DateTimeOffset CreatedAtUtc { get; set; }
 	public string CreatedBy { get; set; } = string.Empty;
 }

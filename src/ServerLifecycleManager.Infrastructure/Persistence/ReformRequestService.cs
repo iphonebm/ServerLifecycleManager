@@ -28,6 +28,7 @@ public sealed class ReformRequestService(
 			|| command.Hostname.Length > 253
 			|| !HostnamePattern.IsMatch(command.Hostname.Trim())
 			|| command.Inventory is null
+			|| command.VirtualMachineDelayDays is < 0 or > 30
 			|| !string.Equals(command.Inventory.Hostname, command.Hostname.Trim(), StringComparison.OrdinalIgnoreCase)
 			|| string.IsNullOrWhiteSpace(command.CreatedBy)
 			|| command.CreatedBy.Trim().Length > 256)
@@ -68,6 +69,7 @@ public sealed class ReformRequestService(
 				HostnameKey = hostnameKey,
 				Status = "Brouillon",
 				EnrichmentSnapshotJson = snapshot,
+				VirtualMachineDelayDays = command.VirtualMachineDelayDays,
 				CreatedAtUtc = DateTimeOffset.UtcNow,
 				CreatedBy = command.CreatedBy.Trim()
 			};
@@ -163,8 +165,11 @@ public sealed class ReformRequestService(
 				return new ReformDraftDetailsResult(false, null, "L’instantané d’inventaire de ce brouillon est vide ou invalide.");
 			}
 
+			var stage = draft.VirtualMachineDelayDays is { } delay
+				? new VirtualMachineStageOne(delay, draft.BackupConfirmedAtUtc, draft.MonitoringPausedAtUtc, draft.ShutdownConfirmedAtUtc, draft.PlacementConfirmedAtUtc)
+				: null;
 			return new ReformDraftDetailsResult(true,
-				new ReformDraftDetails(draft.Id, draft.CaseNumber, draft.Hostname, draft.CreatedAtUtc, inventory),
+				new ReformDraftDetails(draft.Id, draft.CaseNumber, draft.Hostname, draft.CreatedAtUtc, inventory, stage),
 				string.Empty);
 		}
 		catch (SqlException exception)
@@ -211,6 +216,73 @@ public sealed class ReformRequestService(
 		{
 			logger.LogWarning("Recent reform requests could not be loaded due to SQL error {ErrorNumber}.", exception.Number);
 			return new RecentReformRequestsResult(false, [], "Impossible de charger les dernières demandes. Vérifiez la connexion SQL et l’état du schéma.");
+		}
+	}
+
+	public async Task<ReformDraftOperationResult> ConfirmVirtualMachineActionAsync(
+		Guid requestId,
+		VirtualMachineStageOneAction action,
+		System.Security.Claims.ClaimsPrincipal user,
+		CancellationToken cancellationToken = default)
+	{
+		var userName = user.Identity?.Name?.Trim();
+		if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userName) || userName.Length > 256
+			|| !(user.IsInRole("SRVREF_TECHNICIEN") || user.IsInRole("SRVREF_EXPLOITATION") || user.IsInRole("SRVREF_ADMIN")))
+		{
+			return new ReformDraftOperationResult(false, "Cette confirmation est réservée aux techniciens, à l’exploitation et aux administrateurs.");
+		}
+
+		if (requestId == Guid.Empty || !Enum.IsDefined(action))
+		{
+			return new ReformDraftOperationResult(false, "L’opération demandée est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new ReformDraftOperationResult(false, "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+			var now = DateTimeOffset.UtcNow;
+			var requests = dbContext.ReformRequests.Where(request => request.Id == requestId
+				&& request.CreatedBy == userName && request.Status == "Brouillon" && request.VirtualMachineDelayDays != null);
+			var affected = action switch
+			{
+				VirtualMachineStageOneAction.ConfirmBackup => await requests.Where(r => r.BackupConfirmedAtUtc == null)
+					.ExecuteUpdateAsync(s => s.SetProperty(r => r.BackupConfirmedAtUtc, now), cancellationToken),
+				VirtualMachineStageOneAction.ConfirmMonitoringPause => await requests.Where(r => r.BackupConfirmedAtUtc != null && r.MonitoringPausedAtUtc == null)
+					.ExecuteUpdateAsync(s => s.SetProperty(r => r.MonitoringPausedAtUtc, now), cancellationToken),
+				VirtualMachineStageOneAction.ConfirmShutdown => await requests.Where(r => r.MonitoringPausedAtUtc != null && r.ShutdownConfirmedAtUtc == null)
+					.ExecuteUpdateAsync(s => s.SetProperty(r => r.ShutdownConfirmedAtUtc, now), cancellationToken),
+				VirtualMachineStageOneAction.ConfirmPlacementAndNote => await requests.Where(r => r.ShutdownConfirmedAtUtc != null && r.PlacementConfirmedAtUtc == null)
+					.ExecuteUpdateAsync(s => s.SetProperty(r => r.PlacementConfirmedAtUtc, now), cancellationToken),
+				_ => 0
+			};
+			if (affected != 1)
+			{
+				return new ReformDraftOperationResult(false, "Confirmation impossible : vérifiez que le brouillon vous appartient, que l’étape précédente est confirmée et actualisez la fiche.");
+			}
+
+			dbContext.AuditLogs.Add(new AuditLogEntity
+			{
+				Action = $"Étape VM confirmée : {action}", EntityName = "ReformRequest",
+				EntityId = requestId.ToString("D"), UserName = userName, CreatedAtUtc = now
+			});
+			await dbContext.SaveChangesAsync(cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+			return new ReformDraftOperationResult(true, "Opération manuelle confirmée et journalisée.");
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Virtual machine stage confirmation failed due to SQL error {ErrorNumber}.", exception.Number);
+			return new ReformDraftOperationResult(false, "Impossible d’enregistrer la confirmation. Vérifiez la connexion SQL et le schéma.");
+		}
+		catch (DbUpdateException exception)
+		{
+			logger.LogError("Virtual machine stage confirmation database update failed: {ExceptionType}.", exception.GetType().Name);
+			return new ReformDraftOperationResult(false, "La base a refusé la confirmation de l’opération.");
 		}
 	}
 
