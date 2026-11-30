@@ -196,3 +196,39 @@ END;
 COMMIT;
 GO
 
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261130155001_AddWorkflowDefinitions')
+BEGIN
+    CREATE TABLE [WorkflowDefinitions] (
+        [Id] uniqueidentifier NOT NULL,
+        [Name] nvarchar(150) NOT NULL,
+        [NameKey] nvarchar(150) NOT NULL,
+        [Description] nvarchar(1000) NOT NULL,
+        [MachineType] nvarchar(20) NOT NULL,
+        [IsActive] bit NOT NULL,
+        [CreatedAtUtc] datetimeoffset NOT NULL,
+        [CreatedBy] nvarchar(256) NOT NULL,
+        [ModifiedAtUtc] datetimeoffset NOT NULL,
+        [ModifiedBy] nvarchar(256) NOT NULL,
+        CONSTRAINT [PK_WorkflowDefinitions] PRIMARY KEY ([Id])
+    );
+    CREATE TABLE [WorkflowSteps] (
+        [Id] uniqueidentifier NOT NULL,
+        [WorkflowId] uniqueidentifier NOT NULL,
+        [StepOrder] int NOT NULL,
+        [Name] nvarchar(150) NOT NULL,
+        [Description] nvarchar(500) NOT NULL,
+        [Mode] nvarchar(20) NOT NULL,
+        [IsRequired] bit NOT NULL,
+        [ResponsibleRole] nvarchar(50) NOT NULL,
+        CONSTRAINT [PK_WorkflowSteps] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_WorkflowSteps_WorkflowDefinitions_WorkflowId] FOREIGN KEY ([WorkflowId]) REFERENCES [WorkflowDefinitions] ([Id]) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX [IX_WorkflowDefinitions_NameKey] ON [WorkflowDefinitions] ([NameKey]);
+    CREATE INDEX [IX_WorkflowSteps_WorkflowId_StepOrder] ON [WorkflowSteps] ([WorkflowId], [StepOrder]);
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261130155001_AddWorkflowDefinitions', N'10.0.12');
+END;
+COMMIT;
+GO

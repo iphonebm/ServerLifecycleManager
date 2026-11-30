@@ -66,6 +66,7 @@ builder.Services.AddScoped<NutanixInventoryLookup>();
 builder.Services.AddScoped<IInventoryLookupHistory, InventoryLookupHistoryService>();
 builder.Services.AddScoped<IServerInventoryLookup, ServerInventoryLookup>();
 builder.Services.AddScoped<IReformRequestService, ReformRequestService>();
+builder.Services.AddScoped<ServerLifecycleManager.Application.Workflows.IWorkflowAdministrationService, WorkflowAdministrationService>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

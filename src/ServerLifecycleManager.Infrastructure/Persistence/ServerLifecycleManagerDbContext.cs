@@ -14,8 +14,36 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 
 	public DbSet<IntegrationConnectorConfigurationEntity> IntegrationConnectorConfigurations => Set<IntegrationConnectorConfigurationEntity>();
 
+	public DbSet<WorkflowDefinitionEntity> WorkflowDefinitions => Set<WorkflowDefinitionEntity>();
+
+	public DbSet<WorkflowStepEntity> WorkflowSteps => Set<WorkflowStepEntity>();
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
+		var workflow = modelBuilder.Entity<WorkflowDefinitionEntity>();
+		workflow.ToTable("WorkflowDefinitions");
+		workflow.HasKey(item => item.Id);
+		workflow.Property(item => item.Name).HasMaxLength(150).IsRequired();
+		workflow.Property(item => item.NameKey).HasMaxLength(150).IsRequired();
+		workflow.Property(item => item.Description).HasMaxLength(1000).IsRequired();
+		workflow.Property(item => item.MachineType).HasMaxLength(20).IsRequired();
+		workflow.Property(item => item.CreatedAtUtc).IsRequired();
+		workflow.Property(item => item.CreatedBy).HasMaxLength(256).IsRequired();
+		workflow.Property(item => item.ModifiedAtUtc).IsRequired();
+		workflow.Property(item => item.ModifiedBy).HasMaxLength(256).IsRequired();
+		workflow.HasIndex(item => item.NameKey).IsUnique();
+		workflow.HasMany(item => item.Steps).WithOne().HasForeignKey(step => step.WorkflowId).OnDelete(DeleteBehavior.Cascade);
+
+		var workflowStep = modelBuilder.Entity<WorkflowStepEntity>();
+		workflowStep.ToTable("WorkflowSteps");
+		workflowStep.HasKey(step => step.Id);
+		workflowStep.Property(step => step.Name).HasMaxLength(150).IsRequired();
+		workflowStep.Property(step => step.Description).HasMaxLength(500).IsRequired();
+		workflowStep.Property(step => step.Mode).HasMaxLength(20).IsRequired();
+		workflowStep.Property(step => step.ResponsibleRole).HasMaxLength(50).IsRequired();
+		workflowStep.HasIndex(step => new { step.WorkflowId, step.StepOrder });
+
+
 		var connector = modelBuilder.Entity<IntegrationConnectorConfigurationEntity>();
 		connector.ToTable("IntegrationConnectorConfigurations");
 		connector.HasKey(configuration => configuration.ConnectorKey);
@@ -73,6 +101,33 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 		inventoryLookup.Property(snapshot => snapshot.SnapshotJson).HasColumnType("nvarchar(max)").IsRequired();
 		inventoryLookup.HasIndex(snapshot => new { snapshot.Hostname, snapshot.CollectedAtUtc });
 	}
+}
+
+public sealed class WorkflowDefinitionEntity
+{
+	public Guid Id { get; set; }
+	public string Name { get; set; } = string.Empty;
+	public string NameKey { get; set; } = string.Empty;
+	public string Description { get; set; } = string.Empty;
+	public string MachineType { get; set; } = "Tous";
+	public bool IsActive { get; set; } = true;
+	public DateTimeOffset CreatedAtUtc { get; set; }
+	public string CreatedBy { get; set; } = string.Empty;
+	public DateTimeOffset ModifiedAtUtc { get; set; }
+	public string ModifiedBy { get; set; } = string.Empty;
+	public List<WorkflowStepEntity> Steps { get; set; } = [];
+}
+
+public sealed class WorkflowStepEntity
+{
+	public Guid Id { get; set; }
+	public Guid WorkflowId { get; set; }
+	public int StepOrder { get; set; }
+	public string Name { get; set; } = string.Empty;
+	public string Description { get; set; } = string.Empty;
+	public string Mode { get; set; } = "Manuel";
+	public bool IsRequired { get; set; } = true;
+	public string ResponsibleRole { get; set; } = "SRVREF_TECHNICIEN";
 }
 
 public sealed class InventoryLookupSnapshotEntity

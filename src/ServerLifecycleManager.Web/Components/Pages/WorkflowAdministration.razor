@@ -1,0 +1,225 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using ServerLifecycleManager.Application.Workflows
+@inject IWorkflowAdministrationService WorkflowService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+
+<MudText Typo="Typo.h6" Class="mb-1">Workflows de réforme</MudText>
+<MudText Typo="Typo.body2" Class="mb-4">Définissez les étapes ordonnées de chaque workflow : mode manuel ou automatique, caractère obligatoire et groupe AD responsable. Les modes automatiques restent en « WorkInProgress » tant que les connecteurs d’action ne sont pas développés.</MudText>
+
+@if (_loadError is not null)
+{
+	<MudAlert Severity="Severity.Error" Dense="true" Class="mb-4">@_loadError</MudAlert>
+}
+
+@if (_edit is null)
+{
+	<div class="mb-3">
+		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewWorkflow">Nouveau workflow</MudButton>
+	</div>
+	@if (_message is not null)
+	{
+		<MudAlert Severity="@(_messageIsSuccess ? Severity.Success : Severity.Error)" Dense="true" Class="mb-3">@_message</MudAlert>
+	}
+	@if (_workflows.Count == 0 && _loadError is null)
+	{
+		<MudAlert Severity="Severity.Info" Dense="true">Aucun workflow défini.</MudAlert>
+	}
+	@foreach (var workflow in _workflows)
+	{
+		<MudPaper Class="pa-4 mb-3" Elevation="0" Outlined="true">
+			<div class="d-flex align-center justify-space-between flex-wrap gap-2">
+				<div>
+					<MudText Typo="Typo.subtitle1">@workflow.Name</MudText>
+					<MudText Typo="Typo.caption">Machines : @workflow.MachineType — @(workflow.IsActive ? "Actif" : "Inactif") — @workflow.Steps.Count étape(s)</MudText>
+					@if (!string.IsNullOrWhiteSpace(workflow.Description))
+					{
+						<MudText Typo="Typo.body2">@workflow.Description</MudText>
+					}
+				</div>
+				<div>
+					<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => Edit(workflow)">Modifier</MudButton>
+					<MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => DeleteAsync(workflow)">Supprimer</MudButton>
+				</div>
+			</div>
+			<MudList T="string" Dense="true" Class="mt-2">
+				@foreach (var step in workflow.Steps)
+				{
+					<MudListItem T="string">@step.Order. @step.Name — @step.Mode@(step.Mode == WorkflowStepModes.Automatic ? " (WorkInProgress)" : "") — @(step.IsRequired ? "obligatoire" : "facultative") — @step.ResponsibleRole</MudListItem>
+				}
+			</MudList>
+		</MudPaper>
+	}
+}
+else
+{
+	<MudPaper Class="pa-4" Elevation="0" Outlined="true">
+		<MudText Typo="Typo.subtitle1" Class="mb-3">@(_edit.Id.HasValue ? "Modifier le workflow" : "Nouveau workflow")</MudText>
+		<MudGrid>
+			<MudItem xs="12" md="6"><MudTextField @bind-Value="_edit.Name" Label="Nom" MaxLength="150" Variant="Variant.Outlined" /></MudItem>
+			<MudItem xs="12" md="3">
+				<MudSelect T="string" @bind-Value="_edit.MachineType" Label="Type de machine" Variant="Variant.Outlined">
+					@foreach (var type in WorkflowMachineTypes.All) { <MudSelectItem T="string" Value="@type">@type</MudSelectItem> }
+				</MudSelect>
+			</MudItem>
+			<MudItem xs="12" md="3"><MudSwitch T="bool" @bind-Value="_edit.IsActive" Label="Actif" Color="Color.Primary" /></MudItem>
+			<MudItem xs="12"><MudTextField @bind-Value="_edit.Description" Label="Description" MaxLength="1000" Lines="2" Variant="Variant.Outlined" /></MudItem>
+		</MudGrid>
+
+		<MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Étapes</MudText>
+		@for (var index = 0; index < _edit.Steps.Count; index++)
+		{
+			var step = _edit.Steps[index];
+			var position = index;
+			<MudPaper Class="pa-3 mb-2" Elevation="0" Outlined="true">
+				<MudGrid Spacing="2" AlignItems="Center">
+					<MudItem xs="12" md="4"><MudTextField @bind-Value="step.Name" Label="@($"Étape {position + 1}")" MaxLength="150" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+					<MudItem xs="6" md="2">
+						<MudSelect T="string" @bind-Value="step.Mode" Label="Mode" Variant="Variant.Outlined" Margin="Margin.Dense">
+							@foreach (var mode in WorkflowStepModes.All) { <MudSelectItem T="string" Value="@mode">@mode</MudSelectItem> }
+						</MudSelect>
+					</MudItem>
+					<MudItem xs="6" md="3">
+						<MudSelect T="string" @bind-Value="step.ResponsibleRole" Label="Rôle responsable" Variant="Variant.Outlined" Margin="Margin.Dense">
+							@foreach (var role in WorkflowRoles.All) { <MudSelectItem T="string" Value="@role">@role</MudSelectItem> }
+						</MudSelect>
+					</MudItem>
+					<MudItem xs="12" md="3" Class="d-flex align-center">
+						<MudCheckBox T="bool" @bind-Value="step.IsRequired" Label="Obligatoire" Color="Color.Primary" />
+						<MudIconButton Icon="@Icons.Material.Filled.ArrowUpward" Size="Size.Small" Disabled="position == 0" OnClick="() => Move(position, -1)" aria-label="Monter" />
+						<MudIconButton Icon="@Icons.Material.Filled.ArrowDownward" Size="Size.Small" Disabled="position == _edit.Steps.Count - 1" OnClick="() => Move(position, 1)" aria-label="Descendre" />
+						<MudIconButton Icon="@Icons.Material.Filled.Delete" Size="Size.Small" Color="Color.Error" OnClick="() => RemoveStep(position)" aria-label="Retirer l’étape" />
+					</MudItem>
+					<MudItem xs="12"><MudTextField @bind-Value="step.Description" Label="Description" MaxLength="500" Variant="Variant.Outlined" Margin="Margin.Dense" /></MudItem>
+				</MudGrid>
+			</MudPaper>
+		}
+		<MudButton Variant="Variant.Text" OnClick="AddStep">Ajouter une étape</MudButton>
+
+		@if (_message is not null)
+		{
+			<MudAlert Severity="@(_messageIsSuccess ? Severity.Success : Severity.Error)" Dense="true" Class="mt-3">@_message</MudAlert>
+		}
+		<div class="mt-4 d-flex gap-2">
+			<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_isSaving" OnClick="SaveAsync">@(_isSaving ? "Enregistrement…" : "Enregistrer")</MudButton>
+			<MudButton Variant="Variant.Outlined" Disabled="_isSaving" OnClick="Cancel">Annuler</MudButton>
+		</div>
+	</MudPaper>
+}
+
+@code {
+	private IReadOnlyList<WorkflowInfo> _workflows = [];
+	private EditableWorkflow? _edit;
+	private string? _loadError;
+	private string? _message;
+	private bool _messageIsSuccess;
+	private bool _isSaving;
+
+	protected override async Task OnInitializedAsync() => await LoadAsync();
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			_workflows = await WorkflowService.GetWorkflowsAsync();
+			_loadError = null;
+		}
+		catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+		{
+			_loadError = "Impossible de lire les workflows. Appliquez la migration AddWorkflowDefinitions (Base de données).";
+		}
+	}
+
+	private void NewWorkflow()
+	{
+		_message = null;
+		_edit = new EditableWorkflow();
+		AddStep();
+	}
+
+	private void Edit(WorkflowInfo workflow)
+	{
+		_message = null;
+		_edit = new EditableWorkflow
+		{
+			Id = workflow.Id, Name = workflow.Name, Description = workflow.Description,
+			MachineType = workflow.MachineType, IsActive = workflow.IsActive,
+			Steps = workflow.Steps.Select(step => new EditableStep
+			{
+				Id = step.Id, Name = step.Name, Description = step.Description, Mode = step.Mode,
+				IsRequired = step.IsRequired, ResponsibleRole = step.ResponsibleRole
+			}).ToList()
+		};
+	}
+
+	private void Cancel()
+	{
+		_edit = null;
+		_message = null;
+	}
+
+	private void AddStep() => _edit?.Steps.Add(new EditableStep());
+
+	private void RemoveStep(int index) => _edit?.Steps.RemoveAt(index);
+
+	private void Move(int index, int offset)
+	{
+		if (_edit is null) { return; }
+		var target = index + offset;
+		if (target < 0 || target >= _edit.Steps.Count) { return; }
+		(_edit.Steps[index], _edit.Steps[target]) = (_edit.Steps[target], _edit.Steps[index]);
+	}
+
+	private async Task SaveAsync()
+	{
+		if (_edit is null) { return; }
+		_isSaving = true;
+		try
+		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			var input = new WorkflowInput(
+				_edit.Id, _edit.Name ?? string.Empty, _edit.Description ?? string.Empty, _edit.MachineType, _edit.IsActive,
+				_edit.Steps.Select(step => new WorkflowStepInput(step.Id, step.Name ?? string.Empty, step.Description ?? string.Empty, step.Mode, step.IsRequired, step.ResponsibleRole)).ToArray());
+			var result = await WorkflowService.SaveWorkflowAsync(input, user);
+			_message = result.Message;
+			_messageIsSuccess = result.IsSuccess;
+			if (result.IsSuccess)
+			{
+				_edit = null;
+				await LoadAsync();
+			}
+		}
+		finally
+		{
+			_isSaving = false;
+		}
+	}
+
+	private async Task DeleteAsync(WorkflowInfo workflow)
+	{
+		var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+		var result = await WorkflowService.DeleteWorkflowAsync(workflow.Id, user);
+		_message = result.Message;
+		_messageIsSuccess = result.IsSuccess;
+		await LoadAsync();
+	}
+
+	private sealed class EditableWorkflow
+	{
+		public Guid? Id { get; set; }
+		public string? Name { get; set; }
+		public string? Description { get; set; }
+		public string MachineType { get; set; } = WorkflowMachineTypes.Any;
+		public bool IsActive { get; set; } = true;
+		public List<EditableStep> Steps { get; set; } = [];
+	}
+
+	private sealed class EditableStep
+	{
+		public Guid? Id { get; set; }
+		public string? Name { get; set; }
+		public string? Description { get; set; }
+		public string Mode { get; set; } = WorkflowStepModes.Manual;
+		public bool IsRequired { get; set; } = true;
+		public string ResponsibleRole { get; set; } = "SRVREF_TECHNICIEN";
+	}
+}

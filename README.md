@@ -66,6 +66,10 @@ Le menu latéral gauche propose « Nouvelle réforme » (`/nouvelle-reforme`) : 
 
 Lors de la création d’un brouillon, cochez « Cette fiche concerne une machine virtuelle » et choisissez un délai de 0 à 30 jours. Dans « Mes brouillons », le propriétaire ayant le rôle technicien, exploitation ou administrateur confirme successivement les opérations réalisées manuellement : sauvegarde, pause de supervision, extinction, puis déplacement dans `ReformeEnCours` et ajout de la note proposée. Les confirmations sont horodatées et journalisées ; la date prévue correspond à l’heure de confirmation de l’extinction plus le délai. Elle n’est pas nécessairement l’heure réelle d’extinction si la confirmation est tardive. Aucune action, modification de note ou suppression n’est exécutée automatiquement (WorkInProgress). Les anciens brouillons restent inchangés. Appliquez la migration du schéma avant utilisation.
 
+### Workflows (administration)
+
+L’onglet **Workflows** de l’administration (groupe `SRVREF_ADMIN`, contrôlé aussi côté service) permet de créer, modifier, activer/désactiver et supprimer plusieurs workflows, chacun associé à un type de machine (Tous, Virtuelle, Physique). Chaque workflow contient de 1 à 30 étapes ordonnées avec nom, description, mode (manuel ou automatique, ce dernier restant en « WorkInProgress »), caractère obligatoire et groupe AD responsable. Les actions sont journalisées dans `AuditLogs`. Ces définitions sont stockées dans `WorkflowDefinitions` et `WorkflowSteps` (migration `AddWorkflowDefinitions`) ; le suivi de l’étape 1 VM ci-dessus n’en dépend pas encore.
+
 ### SQL Server
 
 La page d’administration affiche uniquement le serveur, la base et le mode d’authentification (jamais la chaîne complète) et propose un test en lecture seule. La connexion est lue depuis `ConnectionStrings:ServerLifecycleManager` ou la variable d’environnement `ConnectionStrings__ServerLifecycleManager`. En environnement `Development` uniquement, si aucune valeur n’est fournie, l’application utilise par défaut la même base LocalDB que les outils EF Core. En production, renseignez explicitement la connexion SQL sécurisée.
