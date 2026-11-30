@@ -61,6 +61,7 @@
                             <th scope="col">N° de dossier</th>
                             <th scope="col">Serveur</th>
                             <th scope="col">Statut</th>
+                            <th scope="col">Progression du workflow</th>
                             <th scope="col">Créée le</th>
                         </tr>
                     </thead>
@@ -73,17 +74,29 @@
                                     <td>@request.CaseNumber</td>
                                     <td>@request.Hostname</td>
                                     <td>@request.Status</td>
+                                    <td style="min-width: 180px">
+                                        @if (request.TotalSteps > 0)
+                                        {
+                                            <MudProgressLinear Value="request.ProgressPercent" Min="0" Max="100" Color="@(request.ProgressPercent == 100 ? Color.Success : Color.Primary)" Rounded="true" Size="Size.Large" aria-label="@($"Progression {request.ProgressPercent} %")">
+                                                <MudText Typo="Typo.caption">@request.ProgressPercent % (@request.CompletedSteps/@request.TotalSteps)</MudText>
+                                            </MudProgressLinear>
+                                        }
+                                        else
+                                        {
+                                            <MudText Typo="Typo.caption">Aucune étape suivie</MudText>
+                                        }
+                                    </td>
                                     <td>@request.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
                                 </tr>
                             }
                         }
                         else if (_recentRequestsResult is { IsSuccess: true, Requests.Count: 0 })
                         {
-                            <tr><td colspan="4" class="dashboard-empty-state">Aucune demande n’a encore été enregistrée.</td></tr>
+                            <tr><td colspan="5" class="dashboard-empty-state">Aucune demande n’a encore été enregistrée.</td></tr>
                         }
                         else if (_recentRequestsResult is null)
                         {
-                            <tr><td colspan="4" class="dashboard-empty-state">Chargement des dernières demandes…</td></tr>
+                            <tr><td colspan="5" class="dashboard-empty-state">Chargement des dernières demandes…</td></tr>
                         }
                     </tbody>
                 </table>

@@ -25,7 +25,12 @@ public sealed record RecentReformRequest(
 	string CaseNumber,
 	string Hostname,
 	string Status,
-	DateTimeOffset CreatedAtUtc);
+	DateTimeOffset CreatedAtUtc,
+	int TotalSteps = 0,
+	int CompletedSteps = 0)
+{
+	public int ProgressPercent => TotalSteps == 0 ? 0 : CompletedSteps * 100 / TotalSteps;
+}
 
 public sealed record RecentReformRequestsResult(
 	bool IsSuccess,
