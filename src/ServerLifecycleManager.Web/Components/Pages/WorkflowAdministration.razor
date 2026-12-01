@@ -6,6 +6,26 @@
 <MudText Typo="Typo.h6" Class="mb-1">Workflows de réforme</MudText>
 <MudText Typo="Typo.body2" Class="mb-4">Définissez les étapes ordonnées de chaque workflow : mode manuel ou automatique, caractère obligatoire et groupe AD responsable. Les modes automatiques restent en « WorkInProgress » tant que les connecteurs d’action ne sont pas développés.</MudText>
 <MudAlert Severity="Severity.Info" Dense="true" Class="mb-4">Les définitions sont modifiables, mais ne pilotent pas encore le suivi des réformes. Les confirmations VM existantes conservent leurs règles actuelles.</MudAlert>
+<details class="mb-4">
+	<summary>Voir le processus cible de réforme en couloirs</summary>
+	<MudText Typo="Typo.body2" Class="mt-3">Diagramme de référence non exécutable et non lié aux workflows modifiables ci-dessous. Les losanges représentent les décisions ; les flèches indiquent la suite ou le retour pour correction. Faites défiler horizontalement pour voir les six acteurs.</MudText>
+	<MudText Typo="Typo.body2" Class="mt-2">Les administrateurs systèmes restent propriétaires du processus. L’ArchAdmin, en violet, intervient uniquement à leur demande ; ses actions privilégiées doivent être tracées. Le validateur peut aussi être sollicité pour un accord final avant exécution si nécessaire.</MudText>
+	<div style="overflow-x: auto" tabindex="0" role="region" aria-label="Diagramme du processus cible, défilement horizontal">
+		<img src="images/processus-reforme.svg" alt="Processus cible de réforme en sept phases et six couloirs. Un résumé textuel suit le diagramme." style="display: block; width: 100%; min-width: 1200px; height: auto" />
+	</div>
+	<details class="mt-2">
+		<summary>Résumé textuel du processus</summary>
+		<ol>
+			<li>Le demandeur renseigne le serveur, l’environnement, l’application, la criticité et le motif. Une demande incomplète lui est retournée.</li>
+			<li>Le validateur analyse la justification ; il accepte, refuse ou demande des compléments. Un refus suspend ou rejette la demande ; une nouvelle demande revient au demandeur.</li>
+			<li>L’infogérant applicatif identifie les applications et leurs dépendances. Si elles sont utilisées, il organise leur migration, remplacement ou arrêt. La libération applicative doit être confirmée avant de continuer.</li>
+			<li>L’infogérant serveurs analyse les dépendances techniques, flux, services et infrastructures, prépare le décommissionnement et transmet aux administrateurs systèmes.</li>
+			<li>Les administrateurs systèmes vérifient sauvegardes et retour arrière, identifient les comptes et sollicitent l’ArchAdmin si des privilèges élevés sont nécessaires. Celui-ci neutralise les comptes concernés, trace ses interventions et les confirme. Les administrateurs vérifient que les dépendances techniques et prérequis sont traités avant la suite ; sinon ils demandent des corrections.</li>
+			<li>L’infogérant applicatif confirme l’arrêt ou la migration des applications. Le validateur peut donner un accord final si nécessaire. L’infogérant serveurs décommissionne ; les administrateurs systèmes contrôlent le résultat.</li>
+			<li>Les administrateurs systèmes vérifient l’arrêt, les comptes, les éléments associés selon le périmètre et la traçabilité. Ils clôturent si les contrôles sont conformes ; sinon, ils sollicitent les acteurs concernés pour correction.</li>
+		</ol>
+	</details>
+</details>
 
 @if (_loadError is not null)
 {
