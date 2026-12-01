@@ -1,8 +1,13 @@
 @using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.AspNetCore.Components.Forms
+@using Microsoft.JSInterop
+@using System.Text.Json
 @using ServerLifecycleManager.Application.Workflows
 @inject IWorkflowAdministrationService WorkflowService
 @inject IResponsibleRoleService RoleService
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject IJSRuntime JS
+@inject ILogger<WorkflowAdministration> Logger
 
 <MudText Typo="Typo.h6" Class="mb-1">Workflows de réforme</MudText>
 <MudText Typo="Typo.body2" Class="mb-4">Définissez les étapes ordonnées de chaque workflow : mode manuel ou automatique, caractère obligatoire et groupe AD responsable. Les modes automatiques restent en « WorkInProgress » tant que les connecteurs d’action ne sont pas développés.</MudText>
@@ -18,6 +23,10 @@
 	<div class="mb-3">
 		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewWorkflowAsync">Nouveau workflow</MudButton>
 		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
+	</div>
+	<div class="mb-3">
+		<label for="workflow-import">Importer un workflow JSON (128 Ko maximum)</label>
+		<InputFile id="workflow-import" accept=".json,application/json" OnChange="ImportAsync" @key="_importKey" />
 	</div>
 	@if (_message is not null)
 	{
@@ -41,6 +50,7 @@
 				</div>
 				<div>
 					<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => EditAsync(workflow)">Modifier</MudButton>
+					<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => ExportAsync(workflow)">Exporter JSON</MudButton>
 					<MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => DeleteAsync(workflow)">Supprimer</MudButton>
 				</div>
 			</div>
@@ -57,6 +67,10 @@ else
 {
 	<MudPaper Class="pa-4" Elevation="0" Outlined="true">
 		<MudText Typo="Typo.subtitle1" Class="mb-3">@(_edit.Id.HasValue ? "Modifier le workflow" : "Nouveau workflow")</MudText>
+		@if (_isImport)
+		{
+			<MudAlert Severity="Severity.Info" Dense="true" Class="mb-3">Vérifiez la copie importée et choisissez un nom unique avant de l’enregistrer. Les associations AD ne sont pas incluses dans le fichier.</MudAlert>
+		}
 		<MudGrid>
 			<MudItem xs="12" md="6"><MudTextField @bind-Value="_edit.Name" Label="Nom" MaxLength="150" Variant="Variant.Outlined" /></MudItem>
 			<MudItem xs="12" md="3">
@@ -93,6 +107,10 @@ else
 						{
 							<MudText Typo="Typo.caption">Rôle existant conservé : @step.LegacyRole. Choisissez un rôle personnalisé pour le remplacer.</MudText>
 						}
+						@if (step.MissingRole is not null && string.IsNullOrEmpty(step.ResponsibleRole))
+						{
+							<MudText Typo="Typo.caption" Color="Color.Error">Rôle importé introuvable : @step.MissingRole. Sélectionnez un rôle existant.</MudText>
+						}
 					</MudItem>
 					<MudItem xs="12" md="3" Class="d-flex align-center">
 						<MudCheckBox T="bool" @bind-Value="step.IsRequired" Label="Obligatoire" Color="Color.Primary" />
@@ -125,6 +143,8 @@ else
 	private string? _message;
 	private bool _messageIsSuccess;
 	private bool _isSaving;
+	private bool _isImport;
+	private int _importKey;
 
 	protected override async Task OnInitializedAsync() => await LoadAsync();
 
@@ -149,6 +169,7 @@ else
 		await LoadAsync();
 		if (_loadError is not null) return;
 		_message = null;
+		_isImport = false;
 		_edit = new EditableWorkflow();
 		AddStep();
 	}
@@ -159,6 +180,7 @@ else
 		if (_loadError is not null) return;
 		workflow = _workflows.FirstOrDefault(item => item.Id == workflow.Id) ?? workflow;
 		_message = null;
+		_isImport = false;
 		_edit = new EditableWorkflow
 		{
 			Id = workflow.Id, Name = workflow.Name, Description = workflow.Description,
@@ -173,9 +195,75 @@ else
 		};
 	}
 
+	private async Task ExportAsync(WorkflowInfo workflow)
+	{
+		_message = null;
+		try
+		{
+			await using var module = await JS.InvokeAsync<IJSObjectReference>("import", "./workflow-download.js");
+			await module.InvokeVoidAsync("downloadWorkflow", WorkflowExchange.Export(workflow));
+		}
+		catch (JSException exception)
+		{
+			Logger.LogWarning(exception, "Impossible de télécharger le workflow {WorkflowId}.", workflow.Id);
+			_message = "Impossible de télécharger le fichier JSON. Vérifiez les paramètres de votre navigateur.";
+			_messageIsSuccess = false;
+		}
+	}
+
+	private async Task ImportAsync(InputFileChangeEventArgs args)
+	{
+		_message = null;
+		_messageIsSuccess = false;
+		try
+		{
+			if (args.File.Size > WorkflowExchange.MaxFileBytes)
+			{
+				_message = "Le fichier dépasse la limite de 128 Ko.";
+				return;
+			}
+			await using var stream = args.File.OpenReadStream(WorkflowExchange.MaxFileBytes);
+			using var reader = new StreamReader(stream, new System.Text.UTF8Encoding(false, true));
+			var document = WorkflowExchange.Import(await reader.ReadToEndAsync());
+			await LoadAsync();
+			if (_loadError is not null) return;
+			_edit = new EditableWorkflow
+			{
+				Name = document.Name, Description = document.Description, MachineType = document.MachineType,
+				IsActive = document.IsActive,
+				Steps = document.Steps.Select(step => new EditableStep
+				{
+					Name = step.Name, Description = step.Description, Mode = step.Mode, IsRequired = step.IsRequired,
+					ResponsibleRole = _roles.Contains(step.ResponsibleRole) ? step.ResponsibleRole : string.Empty,
+					LegacyRole = WorkflowRoles.All.Contains(step.ResponsibleRole) ? step.ResponsibleRole : null,
+					MissingRole = !_roles.Contains(step.ResponsibleRole) && !WorkflowRoles.All.Contains(step.ResponsibleRole) ? step.ResponsibleRole : null
+				}).ToList()
+			};
+			_isImport = true;
+		}
+		catch (JsonException exception)
+		{
+			_message = $"Fichier JSON invalide : {exception.Message}";
+		}
+		catch (System.Text.DecoderFallbackException)
+		{
+			_message = "Le fichier doit être encodé en UTF-8.";
+		}
+		catch (IOException exception)
+		{
+			Logger.LogWarning(exception, "Impossible de lire le fichier de workflow importé.");
+			_message = "Impossible de lire le fichier. Vérifiez sa taille et réessayez.";
+		}
+		finally
+		{
+			_importKey++;
+		}
+	}
+
 	private void Cancel()
 	{
 		_edit = null;
+		_isImport = false;
 		_message = null;
 	}
 
@@ -244,5 +332,6 @@ else
 		public bool IsRequired { get; set; } = true;
 		public string ResponsibleRole { get; set; } = string.Empty;
 		public string? LegacyRole { get; set; }
+		public string? MissingRole { get; set; }
 	}
 }
