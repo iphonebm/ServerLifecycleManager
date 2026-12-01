@@ -5,7 +5,7 @@
 @inject ILogger<ResponsibleRoleAdministration> Logger
 
 <MudText Typo="Typo.h6" Class="mb-1">Rôles responsables</MudText>
-<MudText Typo="Typo.body2" Class="mb-3">Créez un rôle métier et associez-lui un compte ou groupe Active Directory au format DOMAINE\nom. Les rôles existants SRVREF restent disponibles dans les workflows.</MudText>
+<MudText Typo="Typo.body2" Class="mb-3">Créez un rôle métier et associez-lui un compte ou groupe Active Directory au format DOMAINE\nom. Il pourra être sélectionné dans les workflows.</MudText>
 <MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">L’association est enregistrée sans vérification dans Active Directory. Elle ne donne aucun droit et n’est pas encore utilisée pour autoriser les actions : les workflows ne pilotent pas encore les réformes.</MudAlert>
 @if (_message is not null)
 {

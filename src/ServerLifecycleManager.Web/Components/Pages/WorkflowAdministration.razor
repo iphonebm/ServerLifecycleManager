@@ -69,6 +69,10 @@ else
 		</MudGrid>
 
 		<MudText Typo="Typo.subtitle2" Class="mt-4 mb-2">Étapes</MudText>
+		@if (_roles.Count == 0)
+		{
+			<MudAlert Severity="Severity.Info" Dense="true" Class="mb-2">Créez un rôle dans l’onglet « Rôles responsables » pour l’attribuer à une étape.</MudAlert>
+		}
 		@for (var index = 0; index < _edit.Steps.Count; index++)
 		{
 			var step = _edit.Steps[index];
@@ -85,6 +89,10 @@ else
 						<MudSelect T="string" @bind-Value="step.ResponsibleRole" Label="Rôle responsable" Variant="Variant.Outlined" Margin="Margin.Dense">
 							@foreach (var role in _roles) { <MudSelectItem T="string" Value="@role">@role</MudSelectItem> }
 						</MudSelect>
+						@if (step.LegacyRole is not null && string.IsNullOrEmpty(step.ResponsibleRole))
+						{
+							<MudText Typo="Typo.caption">Rôle existant conservé : @step.LegacyRole. Choisissez un rôle personnalisé pour le remplacer.</MudText>
+						}
 					</MudItem>
 					<MudItem xs="12" md="3" Class="d-flex align-center">
 						<MudCheckBox T="bool" @bind-Value="step.IsRequired" Label="Obligatoire" Color="Color.Primary" />
@@ -111,7 +119,7 @@ else
 
 @code {
 	private IReadOnlyList<WorkflowInfo> _workflows = [];
-	private IReadOnlyList<string> _roles = WorkflowRoles.All;
+	private IReadOnlyList<string> _roles = [];
 	private EditableWorkflow? _edit;
 	private string? _loadError;
 	private string? _message;
@@ -126,7 +134,7 @@ else
 		{
 			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
 			var roles = await RoleService.GetRolesAsync(user);
-			_roles = WorkflowRoles.All.Concat(roles.Select(role => role.Name)).ToArray();
+			_roles = roles.Select(role => role.Name).ToArray();
 			_workflows = await WorkflowService.GetWorkflowsAsync();
 			_loadError = null;
 		}
@@ -158,7 +166,9 @@ else
 			Steps = workflow.Steps.Select(step => new EditableStep
 			{
 				Id = step.Id, Name = step.Name, Description = step.Description, Mode = step.Mode,
-				IsRequired = step.IsRequired, ResponsibleRole = step.ResponsibleRole
+				IsRequired = step.IsRequired,
+				ResponsibleRole = _roles.Contains(step.ResponsibleRole) ? step.ResponsibleRole : string.Empty,
+				LegacyRole = _roles.Contains(step.ResponsibleRole) ? null : step.ResponsibleRole
 			}).ToList()
 		};
 	}
@@ -190,7 +200,7 @@ else
 			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
 			var input = new WorkflowInput(
 				_edit.Id, _edit.Name ?? string.Empty, _edit.Description ?? string.Empty, _edit.MachineType, _edit.IsActive,
-				_edit.Steps.Select(step => new WorkflowStepInput(step.Id, step.Name ?? string.Empty, step.Description ?? string.Empty, step.Mode, step.IsRequired, step.ResponsibleRole)).ToArray());
+				_edit.Steps.Select(step => new WorkflowStepInput(step.Id, step.Name ?? string.Empty, step.Description ?? string.Empty, step.Mode, step.IsRequired, string.IsNullOrEmpty(step.ResponsibleRole) ? step.LegacyRole ?? string.Empty : step.ResponsibleRole)).ToArray());
 			var result = await WorkflowService.SaveWorkflowAsync(input, user);
 			_message = result.Message;
 			_messageIsSuccess = result.IsSuccess;
@@ -232,6 +242,7 @@ else
 		public string? Description { get; set; }
 		public string Mode { get; set; } = WorkflowStepModes.Manual;
 		public bool IsRequired { get; set; } = true;
-		public string ResponsibleRole { get; set; } = "SRVREF_TECHNICIEN";
+		public string ResponsibleRole { get; set; } = string.Empty;
+		public string? LegacyRole { get; set; }
 	}
 }
