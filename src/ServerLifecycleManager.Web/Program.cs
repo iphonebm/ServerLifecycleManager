@@ -60,6 +60,7 @@ builder.Services.AddHttpClient("Nutanix", client => client.Timeout = TimeSpan.Fr
     .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IIntegrationConnectionTester, IntegrationConnectionTester>();
 builder.Services.AddScoped<ActiveDirectoryInventoryLookup>();
+builder.Services.AddScoped<ServerLifecycleManager.Application.Workflows.IDirectoryPrincipalChecker>(services => services.GetRequiredService<ActiveDirectoryInventoryLookup>());
 builder.Services.AddScoped<DnsInventoryLookup>();
 builder.Services.AddScoped<VCenterInventoryLookup>();
 builder.Services.AddScoped<NutanixInventoryLookup>();

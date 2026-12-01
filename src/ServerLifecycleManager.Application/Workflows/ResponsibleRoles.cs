@@ -13,6 +13,13 @@ public sealed record ResponsibleRoleInfo(Guid Id, string Name, string PrincipalT
 public sealed record ResponsibleRoleInput(Guid? Id, string Name, string PrincipalType, string PrincipalName);
 public sealed record ResponsibleRoleResult(bool IsSuccess, string Message);
 
+public sealed record DirectoryPrincipalCheckResult(bool IsSuccess, bool? Exists, string Message);
+
+public interface IDirectoryPrincipalChecker
+{
+	Task<DirectoryPrincipalCheckResult> CheckAsync(string principalType, string principalName, ClaimsPrincipal user, CancellationToken cancellationToken = default);
+}
+
 public interface IResponsibleRoleService
 {
 	Task<IReadOnlyList<ResponsibleRoleInfo>> GetRolesAsync(ClaimsPrincipal user, CancellationToken cancellationToken = default);

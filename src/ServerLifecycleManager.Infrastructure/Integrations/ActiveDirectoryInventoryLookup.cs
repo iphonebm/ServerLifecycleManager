@@ -5,8 +5,103 @@ using ServerLifecycleManager.Application.Integrations;
 
 namespace ServerLifecycleManager.Infrastructure.Integrations;
 
-public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettingsManager settingsManager)
+public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettingsManager settingsManager) : ServerLifecycleManager.Application.Workflows.IDirectoryPrincipalChecker
 {
+	public async Task<ServerLifecycleManager.Application.Workflows.DirectoryPrincipalCheckResult> CheckAsync(
+		string principalType,
+		string principalName,
+		System.Security.Claims.ClaimsPrincipal user,
+		CancellationToken cancellationToken = default)
+	{
+		var types = ServerLifecycleManager.Application.Workflows.DirectoryPrincipalTypes.All;
+		if (user.Identity?.IsAuthenticated != true || !user.IsInRole("SRVREF_ADMIN"))
+		{
+			return new(false, null, "La vérification est réservée aux administrateurs.");
+		}
+
+		var name = principalName?.Trim() ?? string.Empty;
+		var slash = name.IndexOf('\\');
+		if (!types.Contains(principalType) || name.Length > 256 || slash <= 0 || slash == name.Length - 1
+			|| name.LastIndexOf('\\') != slash || name.Any(char.IsControl))
+		{
+			return new(false, null, "Renseignez le compte ou groupe au format DOMAINE\\nom avant la vérification.");
+		}
+
+		var settings = (await settingsManager.GetRuntimeSettingsAsync(cancellationToken)).ActiveDirectory;
+		if (string.IsNullOrWhiteSpace(settings.LdapServer) || string.IsNullOrWhiteSpace(settings.SearchBaseDn))
+		{
+			return new(false, null, "Configurez d’abord le serveur LDAP(S) et la base de recherche dans Administration > Connecteurs > Active Directory.");
+		}
+
+		if (!string.IsNullOrWhiteSpace(settings.Username) && string.IsNullOrWhiteSpace(settings.Password))
+		{
+			return new(false, null, "Le compte LDAP est renseigné, mais son mot de passe n’est pas configuré.");
+		}
+
+		if (!TryParseLdapServer(settings.LdapServer, out var host, out var port, out var useTls))
+		{
+			return new(false, null, "Le serveur doit être une URL LDAP ou LDAPS valide.");
+		}
+
+		var isGroup = principalType == ServerLifecycleManager.Application.Workflows.DirectoryPrincipalTypes.Group;
+		var samName = name[(slash + 1)..];
+		try
+		{
+			return await Task.Run(() =>
+			{
+				cancellationToken.ThrowIfCancellationRequested();
+				using var connection = CreateConnection(host, port, useTls, settings.Username, settings.Password);
+				connection.Bind();
+				// La recherche part de la racine du domaine, car le compte ou groupe peut être hors de l’unité des serveurs.
+				var root = GetDomainRoot(settings.SearchBaseDn);
+				var escaped = EscapeLdapFilter(samName);
+				var filter = isGroup
+					? $"(&(objectClass=group)(sAMAccountName={escaped}))"
+					: $"(&(objectCategory=person)(objectClass=user)(sAMAccountName={escaped}))";
+				var request = new SearchRequest(root, filter, SearchScope.Subtree, "sAMAccountName", "distinguishedName")
+				{
+					SizeLimit = 3,
+					TimeLimit = TimeSpan.FromSeconds(10)
+				};
+				var response = (SearchResponse)connection.SendRequest(request);
+				cancellationToken.ThrowIfCancellationRequested();
+				var matches = response.Entries.Cast<SearchResultEntry>()
+					.Where(entry => string.Equals(GetAttribute(entry, "sAMAccountName"), samName, StringComparison.OrdinalIgnoreCase))
+					.ToArray();
+				var label = isGroup ? "groupe" : "compte";
+				return matches.Length switch
+				{
+					0 => new ServerLifecycleManager.Application.Workflows.DirectoryPrincipalCheckResult(true, false, $"Aucun {label} « {samName} » n’a été trouvé dans Active Directory."),
+					1 => new(true, true, $"Le {label} « {samName} » existe dans Active Directory ({GetAttribute(matches[0], "distinguishedName")}). Le préfixe de domaine n’est pas vérifié."),
+					_ => new(true, true, $"Plusieurs objets portent le nom « {samName} » ; vérifiez les doublons AD.")
+				};
+			}, cancellationToken);
+		}
+		catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+		{
+			throw;
+		}
+		catch (LdapException)
+		{
+			return new(false, null, "Connexion LDAP(S) ou authentification refusée. Vérifiez la configuration du connecteur Active Directory.");
+		}
+		catch (DirectoryOperationException)
+		{
+			return new(false, null, "Active Directory a refusé la recherche. Vérifiez les droits de lecture et la base de recherche.");
+		}
+		catch (ArgumentException)
+		{
+			return new(false, null, "La base de recherche LDAP n’est pas un DN valide.");
+		}
+	}
+
+	private static string GetDomainRoot(string searchBaseDn)
+	{
+		var parts = searchBaseDn.Split(',').Select(part => part.Trim())
+			.Where(part => part.StartsWith("DC=", StringComparison.OrdinalIgnoreCase)).ToArray();
+		return parts.Length > 0 ? string.Join(',', parts) : searchBaseDn;
+	}
+
 	private static readonly IReadOnlyDictionary<string, string> FieldNames = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
 	{
 		["dNSHostName"] = "Nom DNS AD",

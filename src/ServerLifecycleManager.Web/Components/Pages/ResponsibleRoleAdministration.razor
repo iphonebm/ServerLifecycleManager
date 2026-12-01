@@ -1,12 +1,13 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using ServerLifecycleManager.Application.Workflows
 @inject IResponsibleRoleService RoleService
+@inject IDirectoryPrincipalChecker PrincipalChecker
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject ILogger<ResponsibleRoleAdministration> Logger
 
 <MudText Typo="Typo.h6" Class="mb-1">Rôles responsables</MudText>
 <MudText Typo="Typo.body2" Class="mb-3">Créez un rôle métier et associez-lui un compte ou groupe Active Directory au format DOMAINE\nom. Il pourra être sélectionné dans les workflows.</MudText>
-<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">L’association est enregistrée sans vérification dans Active Directory. Elle ne donne aucun droit et n’est pas encore utilisée pour autoriser les actions : les workflows ne pilotent pas encore les réformes.</MudAlert>
+<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">Le bouton « Check » vérifie l’existence du compte ou groupe dans Active Directory ; l’enregistrement reste possible sans vérification. L’association ne donne aucun droit d’administration, mais autorise la confirmation des étapes de workflow qui lui sont affectées.</MudAlert>
 @if (_message is not null)
 {
 	<MudAlert Severity="@(_success ? Severity.Success : Severity.Error)" Dense="true" Class="mb-3">@_message</MudAlert>
@@ -51,7 +52,12 @@ else
 			@foreach (var type in DirectoryPrincipalTypes.All) { <MudSelectItem T="string" Value="@type">@type</MudSelectItem> }
 		</MudSelect>
 		<MudTextField @bind-Value="_edit.PrincipalName" Label="Compte ou groupe AD" Placeholder="DOMAINE\nom" MaxLength="256" Required="true" Variant="Variant.Outlined" Class="mt-3" />
+		@if (_check is not null)
+		{
+			<MudAlert Severity="@(!_check.IsSuccess ? Severity.Warning : _check.Exists == true ? Severity.Success : Severity.Error)" Dense="true" Class="mt-2">@_check.Message</MudAlert>
+		}
 		<div class="admin-actions mt-3">
+			<MudButton Variant="Variant.Outlined" Disabled="_busy || _checking" OnClick="CheckAsync">@(_checking ? "Vérification…" : "Check")</MudButton>
 			<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveAsync">Enregistrer</MudButton>
 			<MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="CancelEdit">Annuler</MudButton>
 		</div>
@@ -66,6 +72,8 @@ else
 	private bool _success;
 	private bool _busy;
 	private bool _loaded;
+	private bool _checking;
+	private DirectoryPrincipalCheckResult? _check;
 
 	protected override Task OnInitializedAsync() => LoadAsync();
 
@@ -86,11 +94,24 @@ else
 		}
 	}
 
-	private void NewRole() { _message = null; _deleteId = null; _edit = new(); }
-	private void Edit(ResponsibleRoleInfo role) { _message = null; _deleteId = null; _edit = new() { Id = role.Id, Name = role.Name, PrincipalType = role.PrincipalType, PrincipalName = role.PrincipalName }; }
+	private void NewRole() { _message = null; _check = null; _deleteId = null; _edit = new(); }
+	private void Edit(ResponsibleRoleInfo role) { _message = null; _check = null; _deleteId = null; _edit = new() { Id = role.Id, Name = role.Name, PrincipalType = role.PrincipalType, PrincipalName = role.PrincipalName }; }
 	private void CancelEdit() { _edit = null; _message = null; }
 	private void RequestDelete(Guid id) { _deleteId = id; _message = null; }
 	private void CancelDelete() => _deleteId = null;
+
+	private async Task CheckAsync()
+	{
+		if (_edit is null || _checking) return;
+		_checking = true;
+		_check = null;
+		try
+		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			_check = await PrincipalChecker.CheckAsync(_edit.PrincipalType, _edit.PrincipalName ?? string.Empty, user);
+		}
+		finally { _checking = false; }
+	}
 
 	private async Task SaveAsync()
 	{
