@@ -1,6 +1,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using ServerLifecycleManager.Application.Workflows
 @inject IWorkflowAdministrationService WorkflowService
+@inject IResponsibleRoleService RoleService
 @inject AuthenticationStateProvider AuthenticationStateProvider
 
 <MudText Typo="Typo.h6" Class="mb-1">Workflows de réforme</MudText>
@@ -15,7 +16,8 @@
 @if (_edit is null)
 {
 	<div class="mb-3">
-		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewWorkflow">Nouveau workflow</MudButton>
+		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewWorkflowAsync">Nouveau workflow</MudButton>
+		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
 	</div>
 	@if (_message is not null)
 	{
@@ -38,7 +40,7 @@
 					}
 				</div>
 				<div>
-					<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => Edit(workflow)">Modifier</MudButton>
+					<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => EditAsync(workflow)">Modifier</MudButton>
 					<MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => DeleteAsync(workflow)">Supprimer</MudButton>
 				</div>
 			</div>
@@ -81,7 +83,7 @@ else
 					</MudItem>
 					<MudItem xs="6" md="3">
 						<MudSelect T="string" @bind-Value="step.ResponsibleRole" Label="Rôle responsable" Variant="Variant.Outlined" Margin="Margin.Dense">
-							@foreach (var role in WorkflowRoles.All) { <MudSelectItem T="string" Value="@role">@role</MudSelectItem> }
+							@foreach (var role in _roles) { <MudSelectItem T="string" Value="@role">@role</MudSelectItem> }
 						</MudSelect>
 					</MudItem>
 					<MudItem xs="12" md="3" Class="d-flex align-center">
@@ -109,6 +111,7 @@ else
 
 @code {
 	private IReadOnlyList<WorkflowInfo> _workflows = [];
+	private IReadOnlyList<string> _roles = WorkflowRoles.All;
 	private EditableWorkflow? _edit;
 	private string? _loadError;
 	private string? _message;
@@ -121,24 +124,32 @@ else
 	{
 		try
 		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			var roles = await RoleService.GetRolesAsync(user);
+			_roles = WorkflowRoles.All.Concat(roles.Select(role => role.Name)).ToArray();
 			_workflows = await WorkflowService.GetWorkflowsAsync();
 			_loadError = null;
 		}
-		catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+		catch (Exception ex) when (ex is Microsoft.Data.SqlClient.SqlException or InvalidOperationException or UnauthorizedAccessException)
 		{
-			_loadError = "Impossible de lire les workflows. Appliquez la migration AddWorkflowDefinitions (Base de données).";
+			_loadError = "Impossible de lire les workflows ou les rôles. Vérifiez vos droits et appliquez les migrations dans l’onglet Base de données.";
 		}
 	}
 
-	private void NewWorkflow()
+	private async Task NewWorkflowAsync()
 	{
+		await LoadAsync();
+		if (_loadError is not null) return;
 		_message = null;
 		_edit = new EditableWorkflow();
 		AddStep();
 	}
 
-	private void Edit(WorkflowInfo workflow)
+	private async Task EditAsync(WorkflowInfo workflow)
 	{
+		await LoadAsync();
+		if (_loadError is not null) return;
+		workflow = _workflows.FirstOrDefault(item => item.Id == workflow.Id) ?? workflow;
 		_message = null;
 		_edit = new EditableWorkflow
 		{

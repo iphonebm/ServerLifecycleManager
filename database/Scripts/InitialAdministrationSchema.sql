@@ -255,3 +255,21 @@ BEGIN
 END;
 COMMIT;
 GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261201152950_AddResponsibleRoles')
+BEGIN
+    CREATE TABLE [ResponsibleRoles] (
+        [Id] uniqueidentifier NOT NULL,
+        [Name] nvarchar(50) NOT NULL,
+        [NameKey] nvarchar(50) NOT NULL,
+        [PrincipalType] nvarchar(10) NOT NULL,
+        [PrincipalName] nvarchar(256) NOT NULL,
+        CONSTRAINT [PK_ResponsibleRoles] PRIMARY KEY ([Id])
+    );
+    CREATE UNIQUE INDEX [IX_ResponsibleRoles_NameKey] ON [ResponsibleRoles] ([NameKey]);
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261201152950_AddResponsibleRoles', N'10.0.12');
+END;
+COMMIT;
+GO

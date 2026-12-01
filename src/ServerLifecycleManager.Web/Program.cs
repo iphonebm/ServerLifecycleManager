@@ -67,6 +67,7 @@ builder.Services.AddScoped<IInventoryLookupHistory, InventoryLookupHistoryServic
 builder.Services.AddScoped<IServerInventoryLookup, ServerInventoryLookup>();
 builder.Services.AddScoped<IReformRequestService, ReformRequestService>();
 builder.Services.AddScoped<ServerLifecycleManager.Application.Workflows.IWorkflowAdministrationService, WorkflowAdministrationService>();
+builder.Services.AddScoped<ServerLifecycleManager.Application.Workflows.IResponsibleRoleService, ResponsibleRoleService>();
 builder.Services.AddMudServices();
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();

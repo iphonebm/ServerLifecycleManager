@@ -1,0 +1,132 @@
+@using Microsoft.AspNetCore.Components.Authorization
+@using ServerLifecycleManager.Application.Workflows
+@inject IResponsibleRoleService RoleService
+@inject AuthenticationStateProvider AuthenticationStateProvider
+@inject ILogger<ResponsibleRoleAdministration> Logger
+
+<MudText Typo="Typo.h6" Class="mb-1">Rôles responsables</MudText>
+<MudText Typo="Typo.body2" Class="mb-3">Créez un rôle métier et associez-lui un compte ou groupe Active Directory au format DOMAINE\nom. Les rôles existants SRVREF restent disponibles dans les workflows.</MudText>
+<MudAlert Severity="Severity.Warning" Dense="true" Class="mb-3">L’association est enregistrée sans vérification dans Active Directory. Elle ne donne aucun droit et n’est pas encore utilisée pour autoriser les actions : les workflows ne pilotent pas encore les réformes.</MudAlert>
+@if (_message is not null)
+{
+	<MudAlert Severity="@(_success ? Severity.Success : Severity.Error)" Dense="true" Class="mb-3">@_message</MudAlert>
+}
+@if (_edit is null)
+{
+	<div class="admin-actions mb-3">
+		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewRole">Créer un rôle</MudButton>
+		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
+	</div>
+	@if (_loaded && _roles.Count == 0)
+	{
+		<MudText>Aucun rôle personnalisé.</MudText>
+	}
+	@foreach (var role in _roles)
+	{
+		<MudPaper Class="pa-4 mb-2" Outlined="true" Elevation="0" @key="role.Id">
+			<MudText Typo="Typo.subtitle1">@role.Name</MudText>
+			<MudText Typo="Typo.body2">@role.PrincipalType AD : @role.PrincipalName</MudText>
+			<div class="admin-actions mt-2">
+				<MudButton Variant="Variant.Outlined" Size="Size.Small" OnClick="() => Edit(role)">Modifier l’association</MudButton>
+				@if (_deleteId == role.Id)
+				{
+					<MudText Typo="Typo.body2">Confirmer la suppression ?</MudText>
+					<MudButton Variant="Variant.Filled" Color="Color.Error" Size="Size.Small" Disabled="_busy" OnClick="() => DeleteAsync(role.Id)">Confirmer</MudButton>
+					<MudButton Variant="Variant.Text" Disabled="_busy" OnClick="CancelDelete">Annuler</MudButton>
+				}
+				else
+				{
+					<MudButton Variant="Variant.Outlined" Color="Color.Error" Size="Size.Small" OnClick="() => RequestDelete(role.Id)">Supprimer</MudButton>
+				}
+			</div>
+		</MudPaper>
+	}
+}
+else
+{
+	<MudPaper Class="pa-4" Outlined="true" Elevation="0">
+		<MudText Typo="Typo.subtitle1">@(_edit.Id.HasValue ? "Modifier l’association" : "Créer un rôle")</MudText>
+		<MudTextField @bind-Value="_edit.Name" Label="Nom du rôle" MaxLength="50" Disabled="_edit.Id.HasValue" Required="true" Variant="Variant.Outlined" Class="mt-3" />
+		<MudSelect T="string" @bind-Value="_edit.PrincipalType" Label="Type d’objet AD" Variant="Variant.Outlined" Class="mt-3">
+			@foreach (var type in DirectoryPrincipalTypes.All) { <MudSelectItem T="string" Value="@type">@type</MudSelectItem> }
+		</MudSelect>
+		<MudTextField @bind-Value="_edit.PrincipalName" Label="Compte ou groupe AD" Placeholder="DOMAINE\nom" MaxLength="256" Required="true" Variant="Variant.Outlined" Class="mt-3" />
+		<div class="admin-actions mt-3">
+			<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_busy" OnClick="SaveAsync">Enregistrer</MudButton>
+			<MudButton Variant="Variant.Outlined" Disabled="_busy" OnClick="CancelEdit">Annuler</MudButton>
+		</div>
+	</MudPaper>
+}
+
+@code {
+	private IReadOnlyList<ResponsibleRoleInfo> _roles = [];
+	private EditableRole? _edit;
+	private Guid? _deleteId;
+	private string? _message;
+	private bool _success;
+	private bool _busy;
+	private bool _loaded;
+
+	protected override Task OnInitializedAsync() => LoadAsync();
+
+	private async Task LoadAsync()
+	{
+		try
+		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			_roles = await RoleService.GetRolesAsync(user);
+			_loaded = true;
+		}
+		catch (Exception exception) when (exception is Microsoft.Data.SqlClient.SqlException or InvalidOperationException or UnauthorizedAccessException)
+		{
+			Logger.LogError(exception, "Impossible de charger les rôles responsables.");
+			_loaded = false;
+			_message = "Impossible de charger les rôles. Vérifiez la connexion SQL, les droits et les migrations.";
+			_success = false;
+		}
+	}
+
+	private void NewRole() { _message = null; _deleteId = null; _edit = new(); }
+	private void Edit(ResponsibleRoleInfo role) { _message = null; _deleteId = null; _edit = new() { Id = role.Id, Name = role.Name, PrincipalType = role.PrincipalType, PrincipalName = role.PrincipalName }; }
+	private void CancelEdit() { _edit = null; _message = null; }
+	private void RequestDelete(Guid id) { _deleteId = id; _message = null; }
+	private void CancelDelete() => _deleteId = null;
+
+	private async Task SaveAsync()
+	{
+		if (_edit is null || _busy) return;
+		_busy = true;
+		try
+		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			var result = await RoleService.SaveAsync(new(_edit.Id, _edit.Name ?? string.Empty, _edit.PrincipalType, _edit.PrincipalName ?? string.Empty), user);
+			_message = result.Message;
+			_success = result.IsSuccess;
+			if (result.IsSuccess) { _edit = null; await LoadAsync(); }
+		}
+		finally { _busy = false; }
+	}
+
+	private async Task DeleteAsync(Guid id)
+	{
+		if (_busy) return;
+		_busy = true;
+		try
+		{
+			var user = (await AuthenticationStateProvider.GetAuthenticationStateAsync()).User;
+			var result = await RoleService.DeleteAsync(id, user);
+			_message = result.Message;
+			_success = result.IsSuccess;
+			if (result.IsSuccess) { _deleteId = null; await LoadAsync(); }
+		}
+		finally { _busy = false; }
+	}
+
+	private sealed class EditableRole
+	{
+		public Guid? Id { get; set; }
+		public string? Name { get; set; }
+		public string PrincipalType { get; set; } = DirectoryPrincipalTypes.User;
+		public string? PrincipalName { get; set; }
+	}
+}

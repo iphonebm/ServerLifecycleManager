@@ -196,6 +196,40 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.ResponsibleRoleEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("NameKey")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<string>("PrincipalName")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("PrincipalType")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("nvarchar(10)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NameKey")
+                        .IsUnique();
+
+                    b.ToTable("ResponsibleRoles", (string)null);
+                });
+
             modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.SmtpGatewayConfigurationEntity", b =>
                 {
                     b.Property<int>("Id")

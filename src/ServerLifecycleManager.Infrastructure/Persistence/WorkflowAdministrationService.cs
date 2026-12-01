@@ -1,3 +1,4 @@
+using System.Data;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using ServerLifecycleManager.Application.Workflows;
@@ -43,7 +44,12 @@ public sealed class WorkflowAdministrationService(ServerLifecycleManagerDbContex
 		var nameKey = name.ToUpperInvariant();
 		var now = DateTimeOffset.UtcNow;
 
-		await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+		await using var transaction = await dbContext.Database.BeginTransactionAsync(IsolationLevel.Serializable, cancellationToken);
+		var customRoles = await dbContext.ResponsibleRoles.Select(role => role.Name).ToListAsync(cancellationToken);
+		if (input.Steps.Any(step => !WorkflowRoles.All.Contains(step.ResponsibleRole) && !customRoles.Contains(step.ResponsibleRole, StringComparer.Ordinal)))
+		{
+			return new WorkflowOperationResult(false, "Un rôle responsable n’existe plus. Actualisez la liste des rôles.");
+		}
 		var workflow = input.Id is { } id
 			? await dbContext.WorkflowDefinitions.Include(item => item.Steps).FirstOrDefaultAsync(item => item.Id == id, cancellationToken)
 			: null;
@@ -178,7 +184,7 @@ public sealed class WorkflowAdministrationService(ServerLifecycleManagerDbContex
 				return "La description d’une étape est limitée à 500 caractères.";
 			}
 
-			if (!WorkflowStepModes.All.Contains(step.Mode) || !WorkflowRoles.All.Contains(step.ResponsibleRole))
+			if (!WorkflowStepModes.All.Contains(step.Mode) || string.IsNullOrWhiteSpace(step.ResponsibleRole) || step.ResponsibleRole.Length > 50)
 			{
 				return "Le mode ou le rôle responsable d’une étape est invalide.";
 			}

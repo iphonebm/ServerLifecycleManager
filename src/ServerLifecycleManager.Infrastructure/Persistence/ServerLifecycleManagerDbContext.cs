@@ -18,8 +18,19 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 
 	public DbSet<WorkflowStepEntity> WorkflowSteps => Set<WorkflowStepEntity>();
 
+	public DbSet<ResponsibleRoleEntity> ResponsibleRoles => Set<ResponsibleRoleEntity>();
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
+		var role = modelBuilder.Entity<ResponsibleRoleEntity>();
+		role.ToTable("ResponsibleRoles");
+		role.HasKey(item => item.Id);
+		role.Property(item => item.Name).HasMaxLength(50).IsRequired();
+		role.Property(item => item.NameKey).HasMaxLength(50).IsRequired();
+		role.Property(item => item.PrincipalType).HasMaxLength(10).IsRequired();
+		role.Property(item => item.PrincipalName).HasMaxLength(256).IsRequired();
+		role.HasIndex(item => item.NameKey).IsUnique();
+
 		var workflow = modelBuilder.Entity<WorkflowDefinitionEntity>();
 		workflow.ToTable("WorkflowDefinitions");
 		workflow.HasKey(item => item.Id);
@@ -101,6 +112,15 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 		inventoryLookup.Property(snapshot => snapshot.SnapshotJson).HasColumnType("nvarchar(max)").IsRequired();
 		inventoryLookup.HasIndex(snapshot => new { snapshot.Hostname, snapshot.CollectedAtUtc });
 	}
+}
+
+public sealed class ResponsibleRoleEntity
+{
+	public Guid Id { get; set; }
+	public string Name { get; set; } = string.Empty;
+	public string NameKey { get; set; } = string.Empty;
+	public string PrincipalType { get; set; } = string.Empty;
+	public string PrincipalName { get; set; } = string.Empty;
 }
 
 public sealed class WorkflowDefinitionEntity
