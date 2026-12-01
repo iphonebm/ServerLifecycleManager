@@ -62,6 +62,7 @@
                             <th scope="col">Serveur</th>
                             <th scope="col">Statut</th>
                             <th scope="col">Progression de la réforme</th>
+                            <th scope="col">Délai VM</th>
                             <th scope="col">Créée le</th>
                         </tr>
                     </thead>
@@ -86,17 +87,36 @@
                                             <MudText Typo="Typo.caption">Aucune étape suivie</MudText>
                                         }
                                     </td>
+                                    <td>
+                                        @if (request.VirtualMachineDelayDays is { } delay)
+                                        {
+                                            <div>@delay jour(s)</div>
+                                            @if (request.PlannedDeletionAtUtc is { } deadline)
+                                            {
+                                                <div>Fin : @deadline.ToUniversalTime().ToString("dd/MM/yyyy HH:mm 'UTC'")</div>
+                                                <div>@(deadline <= DateTimeOffset.UtcNow ? "Délai écoulé" : "Délai en cours")</div>
+                                            }
+                                            else
+                                            {
+                                                <div>En attente de confirmation de l’extinction</div>
+                                            }
+                                        }
+                                        else
+                                        {
+                                            <span>Non applicable</span>
+                                        }
+                                    </td>
                                     <td>@request.CreatedAtUtc.ToLocalTime().ToString("dd/MM/yyyy HH:mm")</td>
                                 </tr>
                             }
                         }
                         else if (_recentRequestsResult is { IsSuccess: true, Requests.Count: 0 })
                         {
-                            <tr><td colspan="5" class="dashboard-empty-state">Aucune demande n’a encore été enregistrée.</td></tr>
+                            <tr><td colspan="6" class="dashboard-empty-state">Aucune demande n’a encore été enregistrée.</td></tr>
                         }
                         else if (_recentRequestsResult is null)
                         {
-                            <tr><td colspan="5" class="dashboard-empty-state">Chargement des dernières demandes…</td></tr>
+                            <tr><td colspan="6" class="dashboard-empty-state">Chargement des dernières demandes…</td></tr>
                         }
                     </tbody>
                 </table>

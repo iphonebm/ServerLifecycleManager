@@ -215,7 +215,9 @@ public sealed class ReformRequestService(
 					(request.BackupConfirmedAtUtc != null ? 1 : 0)
 					+ (request.MonitoringPausedAtUtc != null ? 1 : 0)
 					+ (request.ShutdownConfirmedAtUtc != null ? 1 : 0)
-					+ (request.PlacementConfirmedAtUtc != null ? 1 : 0)))
+					+ (request.PlacementConfirmedAtUtc != null ? 1 : 0),
+					request.VirtualMachineDelayDays,
+					request.ShutdownConfirmedAtUtc))
 				.ToListAsync(cancellationToken);
 			return new RecentReformRequestsResult(true, requests, string.Empty);
 		}

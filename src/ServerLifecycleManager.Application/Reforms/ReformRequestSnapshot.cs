@@ -27,9 +27,12 @@ public sealed record RecentReformRequest(
 	string Status,
 	DateTimeOffset CreatedAtUtc,
 	int TotalSteps = 0,
-	int CompletedSteps = 0)
+	int CompletedSteps = 0,
+	int? VirtualMachineDelayDays = null,
+	DateTimeOffset? ShutdownConfirmedAtUtc = null)
 {
 	public int ProgressPercent => TotalSteps == 0 ? 0 : CompletedSteps * 100 / TotalSteps;
+	public DateTimeOffset? PlannedDeletionAtUtc => VirtualMachineStageOne.CalculatePlannedDeletionAtUtc(ShutdownConfirmedAtUtc, VirtualMachineDelayDays);
 }
 
 public sealed record RecentReformRequestsResult(
@@ -57,7 +60,10 @@ public sealed record VirtualMachineStageOne(
 	DateTimeOffset? ShutdownConfirmedAtUtc,
 	DateTimeOffset? PlacementConfirmedAtUtc)
 {
-	public DateTimeOffset? PlannedDeletionAtUtc => ShutdownConfirmedAtUtc?.AddDays(DelayDays);
+	public DateTimeOffset? PlannedDeletionAtUtc => CalculatePlannedDeletionAtUtc(ShutdownConfirmedAtUtc, DelayDays);
+
+	public static DateTimeOffset? CalculatePlannedDeletionAtUtc(DateTimeOffset? shutdownConfirmedAtUtc, int? delayDays) =>
+		delayDays is { } delay ? shutdownConfirmedAtUtc?.AddDays(delay) : null;
 }
 
 public enum VirtualMachineStageOneAction
