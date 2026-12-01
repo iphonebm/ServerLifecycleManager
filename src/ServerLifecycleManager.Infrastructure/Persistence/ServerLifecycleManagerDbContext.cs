@@ -20,6 +20,8 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 
 	public DbSet<ResponsibleRoleEntity> ResponsibleRoles => Set<ResponsibleRoleEntity>();
 
+	public DbSet<ReformRequestStepEntity> ReformRequestSteps => Set<ReformRequestStepEntity>();
+
 	protected override void OnModelCreating(ModelBuilder modelBuilder)
 	{
 		var role = modelBuilder.Entity<ResponsibleRoleEntity>();
@@ -103,6 +105,18 @@ public sealed class ServerLifecycleManagerDbContext(DbContextOptions<ServerLifec
 		reform.Property(request => request.CreatedBy).HasMaxLength(256).IsRequired();
 		reform.HasIndex(request => new { request.CaseNumberKey, request.HostnameKey }).IsUnique();
 		reform.HasIndex(request => request.CreatedAtUtc);
+		reform.Property(request => request.WorkflowName).HasMaxLength(150);
+		reform.HasMany(request => request.Steps).WithOne().HasForeignKey(step => step.ReformRequestId).OnDelete(DeleteBehavior.Cascade);
+
+		var requestStep = modelBuilder.Entity<ReformRequestStepEntity>();
+		requestStep.ToTable("ReformRequestSteps");
+		requestStep.HasKey(step => step.Id);
+		requestStep.Property(step => step.Name).HasMaxLength(150).IsRequired();
+		requestStep.Property(step => step.Description).HasMaxLength(500).IsRequired();
+		requestStep.Property(step => step.Mode).HasMaxLength(20).IsRequired();
+		requestStep.Property(step => step.ResponsibleRole).HasMaxLength(50).IsRequired();
+		requestStep.Property(step => step.ConfirmedBy).HasMaxLength(256);
+		requestStep.HasIndex(step => new { step.ReformRequestId, step.StepOrder }).IsUnique();
 
 		var inventoryLookup = modelBuilder.Entity<InventoryLookupSnapshotEntity>();
 		inventoryLookup.ToTable("InventoryLookupSnapshots");
@@ -150,6 +164,21 @@ public sealed class WorkflowStepEntity
 	public string ResponsibleRole { get; set; } = "SRVREF_TECHNICIEN";
 }
 
+public sealed class ReformRequestStepEntity
+{
+	public Guid Id { get; set; }
+	public Guid ReformRequestId { get; set; }
+	public int StepOrder { get; set; }
+	public string Name { get; set; } = string.Empty;
+	public string Description { get; set; } = string.Empty;
+	public string Mode { get; set; } = "Manuel";
+	public bool IsRequired { get; set; } = true;
+	public string ResponsibleRole { get; set; } = string.Empty;
+	public bool IsShutdownTrigger { get; set; }
+	public DateTimeOffset? ConfirmedAtUtc { get; set; }
+	public string? ConfirmedBy { get; set; }
+}
+
 public sealed class InventoryLookupSnapshotEntity
 {
 	public long Id { get; set; }
@@ -168,6 +197,8 @@ public sealed class ReformRequestEntity
 	public string Status { get; set; } = "Brouillon";
 	public string EnrichmentSnapshotJson { get; set; } = string.Empty;
 	public int? VirtualMachineDelayDays { get; set; }
+	public string? WorkflowName { get; set; }
+	public List<ReformRequestStepEntity> Steps { get; set; } = [];
 	public DateTimeOffset? BackupConfirmedAtUtc { get; set; }
 	public DateTimeOffset? MonitoringPausedAtUtc { get; set; }
 	public DateTimeOffset? ShutdownConfirmedAtUtc { get; set; }

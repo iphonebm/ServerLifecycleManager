@@ -183,6 +183,10 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                     b.Property<int?>("VirtualMachineDelayDays")
                         .HasColumnType("int");
 
+                    b.Property<string>("WorkflowName")
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedAtUtc");
@@ -194,6 +198,59 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_ReformRequests_VmDelayDays", "[VirtualMachineDelayDays] IS NULL OR [VirtualMachineDelayDays] BETWEEN 0 AND 30");
                         });
+                });
+
+            modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.ReformRequestStepEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTimeOffset?>("ConfirmedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("ConfirmedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("nvarchar(256)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<bool>("IsRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsShutdownTrigger")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("nvarchar(150)");
+
+                    b.Property<Guid>("ReformRequestId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("ResponsibleRole")
+                        .IsRequired()
+                        .HasMaxLength(50)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<int>("StepOrder")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ReformRequestId", "StepOrder")
+                        .IsUnique();
+
+                    b.ToTable("ReformRequestSteps", (string)null);
                 });
 
             modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.ResponsibleRoleEntity", b =>
@@ -380,6 +437,15 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                     b.ToTable("WorkflowSteps", (string)null);
                 });
 
+            modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.ReformRequestStepEntity", b =>
+                {
+                    b.HasOne("ServerLifecycleManager.Infrastructure.Persistence.ReformRequestEntity", null)
+                        .WithMany("Steps")
+                        .HasForeignKey("ReformRequestId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.WorkflowStepEntity", b =>
                 {
                     b.HasOne("ServerLifecycleManager.Infrastructure.Persistence.WorkflowDefinitionEntity", null)
@@ -387,6 +453,11 @@ namespace ServerLifecycleManager.Infrastructure.Persistence.Migrations
                         .HasForeignKey("WorkflowId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.ReformRequestEntity", b =>
+                {
+                    b.Navigation("Steps");
                 });
 
             modelBuilder.Entity("ServerLifecycleManager.Infrastructure.Persistence.WorkflowDefinitionEntity", b =>

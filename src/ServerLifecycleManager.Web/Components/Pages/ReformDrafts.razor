@@ -76,6 +76,45 @@
 							{
 								<MudDivider Class="my-4" />
 								<MudText Typo="Typo.subtitle1">Informations enregistrées</MudText>
+								@if (details.Steps is { Count: > 0 } workflowSteps)
+								{
+									var shutdownAt = workflowSteps.FirstOrDefault(step => step.IsShutdownTrigger)?.ConfirmedAtUtc;
+									var plannedAt = shutdownAt is { } shutdownValue && details.DelayDays is { } delayDays ? shutdownValue.AddDays(delayDays) : (DateTimeOffset?)null;
+									<MudPaper Class="inventory-summary mb-4" Elevation="0">
+										<MudText Typo="Typo.subtitle1">Workflow : @details.WorkflowName</MudText>
+										<MudText Typo="Typo.body2">Étapes copiées à la création de la fiche. Ces confirmations ne réalisent aucune action sur la VM ou la supervision.</MudText>
+										@if (details.DelayDays is { } workflowDelay)
+										{
+											<MudText Typo="Typo.body2">Délai : @workflowDelay jour(s), à partir de la confirmation de l’extinction. Aucune suppression automatique.</MudText>
+										}
+										@if (_stageResults.TryGetValue(draft.Id, out var workflowResult))
+										{
+											<MudAlert Severity="@(workflowResult.IsSuccess ? Severity.Success : Severity.Error)" Dense="true" Class="mt-2">@workflowResult.Message</MudAlert>
+										}
+										@foreach (var step in workflowSteps)
+										{
+											<MudText Typo="Typo.body2" Class="mt-3" @key="step.Id">@step.Order. @step.Name (@step.ResponsibleRole, @step.Mode@(step.IsRequired ? "" : ", facultative")) : @StageStatus(step.ConfirmedAtUtc)@(step.ConfirmedBy is { } who ? $" par {who}" : "")</MudText>
+											@if (!string.IsNullOrWhiteSpace(step.Description))
+											{
+												<MudText Typo="Typo.caption">@step.Description</MudText>
+											}
+											@if (step.ConfirmedAtUtc is null)
+											{
+												var previousPending = workflowSteps.Any(other => other.Order < step.Order && other.ConfirmedAtUtc is null);
+												<div><MudButton Size="Size.Small" Color="Color.Primary" Variant="Variant.Outlined" Disabled="@(_confirmingStage || previousPending)" OnClick="() => ConfirmWorkflowStepAsync(draft.Id, step.Id)">Confirmer cette étape</MudButton></div>
+											}
+										}
+										@if (shutdownAt is { } shutdownTime)
+										{
+											<MudText Typo="Typo.body2" Class="mt-3">Extinction confirmée : @shutdownTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</MudText>
+											@if (plannedAt is { } plannedTime)
+											{
+												<MudText Typo="Typo.body2">Fin du délai : @plannedTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</MudText>
+												<MudText Typo="Typo.body2">Note de la VM : Dossier : @details.CaseNumber — Extinction confirmée : @shutdownTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'") — Suppression prévue : @plannedTime.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")</MudText>
+											}
+										}
+									</MudPaper>
+								}
 								@if (details.VirtualMachineStageOne is { } stage)
 								{
 									<MudPaper Class="inventory-summary mb-4" Elevation="0">
@@ -191,6 +230,25 @@
 	private static string StageStatus(DateTimeOffset? timestamp) => timestamp is { } value
 		? $"Confirmé le {value.ToString("yyyy-MM-dd HH:mm:ss 'UTC'")}"
 		: "À confirmer";
+
+	private async Task ConfirmWorkflowStepAsync(Guid requestId, Guid stepId)
+	{
+		if (_confirmingStage) return;
+		_confirmingStage = true;
+		try
+		{
+			var state = await AuthenticationStateProvider.GetAuthenticationStateAsync();
+			_stageResults[requestId] = await ReformRequestService.ConfirmWorkflowStepAsync(requestId, stepId, state.User);
+			if (_stageResults[requestId].IsSuccess && state.User.Identity?.Name is { } name)
+			{
+				_draftDetails[requestId] = await ReformRequestService.GetMyDraftDetailsAsync(requestId, name);
+			}
+		}
+		finally
+		{
+			_confirmingStage = false;
+		}
+	}
 
 	private async Task ConfirmStageAsync(Guid requestId, VirtualMachineStageOneAction action)
 	{

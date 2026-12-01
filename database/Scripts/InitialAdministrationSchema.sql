@@ -1,4 +1,4 @@
-﻿IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
+IF OBJECT_ID(N'[__EFMigrationsHistory]') IS NULL
 BEGIN
     CREATE TABLE [__EFMigrationsHistory] (
         [MigrationId] nvarchar(150) NOT NULL,
@@ -270,6 +270,32 @@ BEGIN
     CREATE UNIQUE INDEX [IX_ResponsibleRoles_NameKey] ON [ResponsibleRoles] ([NameKey]);
     INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
     VALUES (N'20261201152950_AddResponsibleRoles', N'10.0.12');
+END;
+COMMIT;
+GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261201161541_AddReformRequestWorkflowSteps')
+BEGIN
+    ALTER TABLE [ReformRequests] ADD [WorkflowName] nvarchar(150) NULL;
+    CREATE TABLE [ReformRequestSteps] (
+        [Id] uniqueidentifier NOT NULL,
+        [ReformRequestId] uniqueidentifier NOT NULL,
+        [StepOrder] int NOT NULL,
+        [Name] nvarchar(150) NOT NULL,
+        [Description] nvarchar(500) NOT NULL,
+        [Mode] nvarchar(20) NOT NULL,
+        [IsRequired] bit NOT NULL,
+        [ResponsibleRole] nvarchar(50) NOT NULL,
+        [IsShutdownTrigger] bit NOT NULL,
+        [ConfirmedAtUtc] datetimeoffset NULL,
+        [ConfirmedBy] nvarchar(256) NULL,
+        CONSTRAINT [PK_ReformRequestSteps] PRIMARY KEY ([Id]),
+        CONSTRAINT [FK_ReformRequestSteps_ReformRequests_ReformRequestId] FOREIGN KEY ([ReformRequestId]) REFERENCES [ReformRequests] ([Id]) ON DELETE CASCADE
+    );
+    CREATE UNIQUE INDEX [IX_ReformRequestSteps_ReformRequestId_StepOrder] ON [ReformRequestSteps] ([ReformRequestId], [StepOrder]);
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261201161541_AddReformRequestWorkflowSteps', N'10.0.12');
 END;
 COMMIT;
 GO

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using ServerLifecycleManager.Application.Integrations;
 using ServerLifecycleManager.Application.Reforms;
+using ServerLifecycleManager.Application.Workflows;
 
 namespace ServerLifecycleManager.Infrastructure.Persistence;
 
@@ -75,6 +76,31 @@ public sealed class ReformRequestService(
 				CreatedAtUtc = DateTimeOffset.UtcNow,
 				CreatedBy = command.CreatedBy.Trim()
 			};
+			var machineType = command.VirtualMachineDelayDays is null ? WorkflowMachineTypes.Physical : WorkflowMachineTypes.Virtual;
+			var workflow = (await dbContext.WorkflowDefinitions.AsNoTracking().Include(item => item.Steps)
+				.Where(item => item.IsActive && item.Steps.Any() && (item.MachineType == machineType || item.MachineType == WorkflowMachineTypes.Any))
+				.ToListAsync(cancellationToken))
+				.OrderBy(item => item.MachineType == machineType ? 0 : 1)
+				.ThenBy(item => item.Name, StringComparer.OrdinalIgnoreCase)
+				.FirstOrDefault();
+			if (workflow is not null)
+			{
+				// Copie figée : les modifications ultérieures du workflow n’affectent pas les demandes existantes.
+				request.WorkflowName = workflow.Name;
+				request.Steps = workflow.Steps.OrderBy(step => step.StepOrder).Select((step, index) => new ReformRequestStepEntity
+				{
+					Id = Guid.NewGuid(),
+					ReformRequestId = request.Id,
+					StepOrder = index + 1,
+					Name = step.Name,
+					Description = step.Description,
+					Mode = step.Mode,
+					IsRequired = step.IsRequired,
+					ResponsibleRole = step.ResponsibleRole,
+					IsShutdownTrigger = ReformWorkflowSteps.IsShutdownStep(step.Name)
+				}).ToList();
+			}
+
 			dbContext.ReformRequests.Add(request);
 			dbContext.AuditLogs.Add(new AuditLogEntity
 			{
@@ -153,7 +179,7 @@ public sealed class ReformRequestService(
 		try
 		{
 			var userName = createdBy.Trim();
-			var draft = await dbContext.ReformRequests.AsNoTracking().SingleOrDefaultAsync(
+			var draft = await dbContext.ReformRequests.AsNoTracking().Include(request => request.Steps).SingleOrDefaultAsync(
 				request => request.Id == requestId && request.Status == "Brouillon" && request.CreatedBy == userName,
 				cancellationToken);
 			if (draft is null)
@@ -167,11 +193,16 @@ public sealed class ReformRequestService(
 				return new ReformDraftDetailsResult(false, null, "L’instantané d’inventaire de ce brouillon est vide ou invalide.");
 			}
 
-			var stage = draft.VirtualMachineDelayDays is { } delay
+			var hasWorkflow = draft.Steps.Count > 0;
+			var stage = !hasWorkflow && draft.VirtualMachineDelayDays is { } delay
 				? new VirtualMachineStageOne(delay, draft.BackupConfirmedAtUtc, draft.MonitoringPausedAtUtc, draft.ShutdownConfirmedAtUtc, draft.PlacementConfirmedAtUtc)
 				: null;
+			var steps = draft.Steps.OrderBy(step => step.StepOrder).Select(step => new ReformRequestStep(
+				step.Id, step.StepOrder, step.Name, step.Description, step.Mode, step.IsRequired,
+				step.ResponsibleRole, step.IsShutdownTrigger, step.ConfirmedAtUtc, step.ConfirmedBy)).ToList();
 			return new ReformDraftDetailsResult(true,
-				new ReformDraftDetails(draft.Id, draft.CaseNumber, draft.Hostname, draft.CreatedAtUtc, inventory, stage),
+				new ReformDraftDetails(draft.Id, draft.CaseNumber, draft.Hostname, draft.CreatedAtUtc, inventory, stage,
+					hasWorkflow ? draft.WorkflowName : null, draft.VirtualMachineDelayDays, steps),
 				string.Empty);
 		}
 		catch (SqlException exception)
@@ -211,13 +242,17 @@ public sealed class ReformRequestService(
 					request.Hostname,
 					request.Status,
 					request.CreatedAtUtc,
-					request.VirtualMachineDelayDays != null ? 4 : 0,
-					(request.BackupConfirmedAtUtc != null ? 1 : 0)
-					+ (request.MonitoringPausedAtUtc != null ? 1 : 0)
-					+ (request.ShutdownConfirmedAtUtc != null ? 1 : 0)
-					+ (request.PlacementConfirmedAtUtc != null ? 1 : 0),
+					request.Steps.Count > 0 ? request.Steps.Count : (request.VirtualMachineDelayDays != null ? 4 : 0),
+					request.Steps.Count > 0
+						? request.Steps.Count(step => step.ConfirmedAtUtc != null)
+						: (request.BackupConfirmedAtUtc != null ? 1 : 0)
+							+ (request.MonitoringPausedAtUtc != null ? 1 : 0)
+							+ (request.ShutdownConfirmedAtUtc != null ? 1 : 0)
+							+ (request.PlacementConfirmedAtUtc != null ? 1 : 0),
 					request.VirtualMachineDelayDays,
-					request.ShutdownConfirmedAtUtc))
+					request.Steps.Count > 0
+						? request.Steps.Where(step => step.IsShutdownTrigger).Select(step => step.ConfirmedAtUtc).FirstOrDefault()
+						: request.ShutdownConfirmedAtUtc))
 				.ToListAsync(cancellationToken);
 			return new RecentReformRequestsResult(true, requests, string.Empty);
 		}
@@ -256,7 +291,7 @@ public sealed class ReformRequestService(
 			await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 			var now = DateTimeOffset.UtcNow;
 			var requests = dbContext.ReformRequests.Where(request => request.Id == requestId
-				&& request.CreatedBy == userName && request.Status == "Brouillon" && request.VirtualMachineDelayDays != null);
+				&& request.CreatedBy == userName && request.Status == "Brouillon" && request.VirtualMachineDelayDays != null && !request.Steps.Any());
 			var affected = action switch
 			{
 				VirtualMachineStageOneAction.ConfirmBackup => await requests.Where(r => r.BackupConfirmedAtUtc == null)
@@ -293,6 +328,118 @@ public sealed class ReformRequestService(
 			logger.LogError("Virtual machine stage confirmation database update failed: {ExceptionType}.", exception.GetType().Name);
 			return new ReformDraftOperationResult(false, "La base a refusé la confirmation de l’opération.");
 		}
+	}
+
+	public async Task<ReformDraftOperationResult> ConfirmWorkflowStepAsync(
+		Guid requestId,
+		Guid stepId,
+		System.Security.Claims.ClaimsPrincipal user,
+		CancellationToken cancellationToken = default)
+	{
+		var userName = user.Identity?.Name?.Trim();
+		if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userName) || userName.Length > 256)
+		{
+			return new ReformDraftOperationResult(false, "Impossible d’identifier l’utilisateur connecté.");
+		}
+
+		if (requestId == Guid.Empty || stepId == Guid.Empty)
+		{
+			return new ReformDraftOperationResult(false, "L’opération demandée est invalide.");
+		}
+
+		if (string.IsNullOrWhiteSpace(configuration.GetConnectionString("ServerLifecycleManager")))
+		{
+			return new ReformDraftOperationResult(false, "La connexion à la base de données n’est pas configurée.");
+		}
+
+		try
+		{
+			await using var transaction = await dbContext.Database.BeginTransactionAsync(System.Data.IsolationLevel.Serializable, cancellationToken);
+			var steps = await dbContext.ReformRequestSteps.AsNoTracking()
+				.Where(step => step.ReformRequestId == requestId)
+				.OrderBy(step => step.StepOrder)
+				.ToListAsync(cancellationToken);
+			var owned = steps.Count > 0 && await dbContext.ReformRequests.AnyAsync(
+				request => request.Id == requestId && request.CreatedBy == userName && request.Status == "Brouillon", cancellationToken);
+			var target = steps.SingleOrDefault(step => step.Id == stepId);
+			if (!owned || target is null)
+			{
+				return new ReformDraftOperationResult(false, "Cette étape est introuvable ou la fiche ne vous appartient pas.");
+			}
+
+			if (target.ConfirmedAtUtc is not null)
+			{
+				return new ReformDraftOperationResult(false, "Cette étape est déjà confirmée ; actualisez la fiche.");
+			}
+
+			if (steps.Any(step => step.StepOrder < target.StepOrder && step.ConfirmedAtUtc is null))
+			{
+				return new ReformDraftOperationResult(false, "Confirmez d’abord les étapes précédentes.");
+			}
+
+			if (!await IsAuthorizedForRoleAsync(user, userName, target.ResponsibleRole, cancellationToken))
+			{
+				return new ReformDraftOperationResult(false, $"Cette étape est réservée au rôle responsable « {target.ResponsibleRole} » ou aux administrateurs.");
+			}
+
+			var now = DateTimeOffset.UtcNow;
+			var affected = await dbContext.ReformRequestSteps
+				.Where(step => step.Id == stepId && step.ConfirmedAtUtc == null)
+				.ExecuteUpdateAsync(setters => setters
+					.SetProperty(step => step.ConfirmedAtUtc, now)
+					.SetProperty(step => step.ConfirmedBy, userName), cancellationToken);
+			if (affected != 1)
+			{
+				return new ReformDraftOperationResult(false, "Confirmation impossible ; actualisez la fiche.");
+			}
+
+			dbContext.AuditLogs.Add(new AuditLogEntity
+			{
+				Action = "Étape de workflow confirmée", EntityName = "ReformRequest",
+				EntityId = requestId.ToString("D"), UserName = userName, CreatedAtUtc = now
+			});
+			await dbContext.SaveChangesAsync(cancellationToken);
+			await transaction.CommitAsync(cancellationToken);
+			return new ReformDraftOperationResult(true, "Étape confirmée et journalisée.");
+		}
+		catch (SqlException exception)
+		{
+			logger.LogWarning("Workflow step confirmation failed due to SQL error {ErrorNumber}.", exception.Number);
+			return new ReformDraftOperationResult(false, "Impossible d’enregistrer la confirmation. Vérifiez la connexion SQL et le schéma.");
+		}
+		catch (DbUpdateException exception)
+		{
+			logger.LogError("Workflow step confirmation database update failed: {ExceptionType}.", exception.GetType().Name);
+			return new ReformDraftOperationResult(false, "La base a refusé la confirmation de l’étape.");
+		}
+	}
+
+	private async Task<bool> IsAuthorizedForRoleAsync(
+		System.Security.Claims.ClaimsPrincipal user,
+		string userName,
+		string responsibleRole,
+		CancellationToken cancellationToken)
+	{
+		if (user.IsInRole("SRVREF_ADMIN"))
+		{
+			return true;
+		}
+
+		if (WorkflowRoles.All.Contains(responsibleRole))
+		{
+			return user.IsInRole(responsibleRole);
+		}
+
+		var roleKey = responsibleRole.ToUpperInvariant();
+		var role = await dbContext.ResponsibleRoles.AsNoTracking().SingleOrDefaultAsync(item => item.NameKey == roleKey, cancellationToken);
+		if (role is null)
+		{
+			return false;
+		}
+
+		return string.Equals(role.PrincipalType, DirectoryPrincipalTypes.User, StringComparison.Ordinal)
+			? string.Equals(role.PrincipalName, userName, StringComparison.OrdinalIgnoreCase)
+			: user.IsInRole(role.PrincipalName);
 	}
 
 	public async Task<ReformDraftOperationResult> DeleteDraftAsync(

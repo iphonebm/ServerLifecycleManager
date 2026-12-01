@@ -51,7 +51,31 @@ public sealed record ReformDraftDetails(
 	string Hostname,
 	DateTimeOffset CreatedAtUtc,
 	ServerInventoryLookupResult Inventory,
-	VirtualMachineStageOne? VirtualMachineStageOne);
+	VirtualMachineStageOne? VirtualMachineStageOne,
+	string? WorkflowName = null,
+	int? DelayDays = null,
+	IReadOnlyList<ReformRequestStep>? Steps = null);
+
+public sealed record ReformRequestStep(
+	Guid Id,
+	int Order,
+	string Name,
+	string Description,
+	string Mode,
+	bool IsRequired,
+	string ResponsibleRole,
+	bool IsShutdownTrigger,
+	DateTimeOffset? ConfirmedAtUtc,
+	string? ConfirmedBy);
+
+public static class ReformWorkflowSteps
+{
+	// Le délai d’extinction est rattaché à l’étape du workflow qui consiste à éteindre le serveur.
+	public static bool IsShutdownStep(string name) =>
+		name.Contains("éteindre", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("eteindre", StringComparison.OrdinalIgnoreCase)
+		|| name.Contains("extinction", StringComparison.OrdinalIgnoreCase);
+}
 
 public sealed record VirtualMachineStageOne(
 	int DelayDays,
@@ -103,6 +127,12 @@ public interface IReformRequestService
 	Task<ReformDraftOperationResult> ConfirmVirtualMachineActionAsync(
 		Guid requestId,
 		VirtualMachineStageOneAction action,
+		System.Security.Claims.ClaimsPrincipal user,
+		CancellationToken cancellationToken = default);
+
+	Task<ReformDraftOperationResult> ConfirmWorkflowStepAsync(
+		Guid requestId,
+		Guid stepId,
 		System.Security.Claims.ClaimsPrincipal user,
 		CancellationToken cancellationToken = default);
 
