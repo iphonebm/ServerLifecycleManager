@@ -1,6 +1,7 @@
 @using ServerLifecycleManager.Application.Integrations
 
 <MudPaper Class="inventory-source-panel" Elevation="0">
+	<DevIdentifier Id="@($"PANNEAU-SOURCE-{Result.SourceName.ToUpperInvariant().Replace(' ', '-')}")" />
 	<div class="inventory-source-heading">
 		<MudText Typo="Typo.subtitle2">@Result.SourceName</MudText>
 	</div>

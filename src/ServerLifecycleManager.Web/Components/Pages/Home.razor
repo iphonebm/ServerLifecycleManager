@@ -8,6 +8,7 @@
 
 <div class="dashboard-page">
     <MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pa-0">
+        <DevIdentifier Id="PAGE-TABLEAU-BORD" />
         <div class="dashboard-heading">
             <MudText Typo="Typo.subtitle2">TABLEAU DE BORD — GESTION DES RÉFORMES</MudText>
             <AuthorizeView>
@@ -49,6 +50,7 @@
         </MudGrid>
 
         <section class="dashboard-requests" aria-labelledby="recent-requests-title">
+            <DevIdentifier Id="TABLEAU-DERNIERES-DEMANDES" />
             <MudText Typo="Typo.h6" id="recent-requests-title">Dernières demandes</MudText>
             @if (_recentRequestsResult is { IsSuccess: false })
             {

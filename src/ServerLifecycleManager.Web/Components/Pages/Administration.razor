@@ -18,11 +18,13 @@
 <PageTitle>Administration</PageTitle>
 
 <MudContainer MaxWidth="MaxWidth.Large" Class="administration-page pa-0">
+	<DevIdentifier Id="PAGE-ADMINISTRATION" />
 	<MudText Typo="Typo.h4" GutterBottom="true">Administration</MudText>
 	<MudText Typo="Typo.body1" Class="mb-4">Gérez les connexions, la base de données et les notifications de Server Lifecycle Manager.</MudText>
 
 	<MudTabs Rounded="true" Border="true" Elevation="1" TabPanelsClass="pa-4">
 		<MudTabPanel Text="Inventaire">
+			<DevIdentifier Id="ONGLET-ADMIN-INVENTAIRE" />
 			<MudText Typo="Typo.h6" Class="mb-1">Connecteurs d’inventaire</MudText>
 			<MudText Typo="Typo.body2" Class="mb-4">Configurez chaque source séparément. Les secrets sont chiffrés en base, jamais réaffichés et conservés lorsque le champ secret reste vide. Les connecteurs sont utilisés en lecture seule.</MudText>
 			@if (_connectorLoadResult is { IsSuccess: false })
@@ -35,6 +37,7 @@
 			}
 			<MudTabs Rounded="true" Border="true" Elevation="0" TabPanelsClass="pa-4">
 				<MudTabPanel Text="Active Directory">
+					<DevIdentifier Id="ONGLET-INVENTAIRE-AD" />
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">Active Directory — LDAP / LDAPS</MudText>
 						<MudText Typo="Typo.body2" Class="mb-4">Saisissez le serveur et la base LDAP. Le test utilise directement les valeurs saisies ; enregistrez-les pour les conserver. Le préfixe choisit le protocole : ldaps:// pour TLS (recommandé), ldap:// pour une connexion non chiffrée. Laissez le compte vide pour utiliser l’identité Windows du processus IIS.</MudText>
@@ -54,6 +57,7 @@
 					</MudPaper>
 				</MudTabPanel>
 				<MudTabPanel Text="GLPI">
+					<DevIdentifier Id="ONGLET-INVENTAIRE-GLPI" />
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">GLPI — API REST OAuth2</MudText>
 						<MudText Typo="Typo.body2" Class="mb-4">Flux OAuth2 password grant, portée api, puis accès en lecture à l’inventaire des ordinateurs. URL HTTPS obligatoire. Le test utilise les derniers paramètres enregistrés : enregistrez avant de tester.</MudText>
@@ -73,6 +77,7 @@
 					</MudPaper>
 				</MudTabPanel>
 				<MudTabPanel Text="MECM">
+					<DevIdentifier Id="ONGLET-INVENTAIRE-MECM" />
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">MECM — AdminService</MudText>
 						<MudText Typo="Typo.body2" Class="mb-4">Laissez le login vide pour utiliser l’identité Windows du processus IIS, ou saisissez un compte MECM. Le mot de passe est chiffré avant son enregistrement. Le test et les recherches utilisent les derniers paramètres enregistrés.</MudText>
@@ -90,6 +95,7 @@
 					</MudPaper>
 				</MudTabPanel>
 				<MudTabPanel Text="VMware vCenter">
+					<DevIdentifier Id="ONGLET-INVENTAIRE-VCENTER" />
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">VMware vCenter — API REST</MudText>
 						<MudText Typo="Typo.body2" Class="mb-4">Compte vCenter dédié en lecture seule. La collecte VM (état, processeurs, mémoire, OS et version matérielle) est horodatée et conservée en base. Le test utilise les derniers paramètres enregistrés.</MudText>
@@ -107,6 +113,7 @@
 					</MudPaper>
 				</MudTabPanel>
 				<MudTabPanel Text="Nutanix">
+					<DevIdentifier Id="ONGLET-INVENTAIRE-NUTANIX" />
 					<MudPaper Class="admin-card pa-5" Elevation="0">
 						<MudText Typo="Typo.subtitle1" GutterBottom="true">Nutanix Prism Central — API REST v3</MudText>
 						<MudText Typo="Typo.body2" Class="mb-4">Compte Prism Central dédié en lecture seule. Recherche des VM par nom : UUID, état, vCPU, mémoire, disques, hyperviseur, cluster et hôte. Le test utilise les derniers paramètres enregistrés.</MudText>
@@ -127,14 +134,17 @@
 		</MudTabPanel>
 
 		<MudTabPanel Text="Workflows">
+			<DevIdentifier Id="ONGLET-ADMIN-WORKFLOWS" />
 			<WorkflowAdministration />
 		</MudTabPanel>
 
 		<MudTabPanel Text="Rôles responsables">
+			<DevIdentifier Id="ONGLET-ADMIN-ROLES" />
 			<ResponsibleRoleAdministration />
 		</MudTabPanel>
 
 		<MudTabPanel Text="Base de données">
+			<DevIdentifier Id="ONGLET-ADMIN-BASE-DONNEES" />
 			<MudPaper Class="admin-card pa-5" Elevation="0">
 				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
 				@if (!string.IsNullOrWhiteSpace(_databaseSettingsMessage))
@@ -171,6 +181,7 @@
 		</MudTabPanel>
 
 		<MudTabPanel Text="Courriel (SMTP)">
+			<DevIdentifier Id="ONGLET-ADMIN-SMTP" />
 			<MudPaper Class="admin-card pa-5" Elevation="0">
 				<MudText Typo="Typo.h6" GutterBottom="true">Passerelle courriel</MudText>
 				<MudText Typo="Typo.body2" Class="mb-4">Configurez ici les paramètres SMTP. Le mot de passe est chiffré avant stockage dans la base ; il n’est jamais relu dans l’interface.</MudText>

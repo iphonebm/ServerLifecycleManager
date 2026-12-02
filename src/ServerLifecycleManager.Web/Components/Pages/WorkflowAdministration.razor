@@ -20,6 +20,7 @@
 
 @if (_edit is null)
 {
+	<DevIdentifier Id="PANNEAU-LISTE-WORKFLOWS" />
 	<div class="mb-3">
 		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewWorkflowAsync">Nouveau workflow</MudButton>
 		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
@@ -66,6 +67,7 @@
 else
 {
 	<MudPaper Class="pa-4" Elevation="0" Outlined="true">
+		<DevIdentifier Id="FORMULAIRE-WORKFLOW" />
 		<MudText Typo="Typo.subtitle1" Class="mb-3">@(_edit.Id.HasValue ? "Modifier le workflow" : "Nouveau workflow")</MudText>
 		@if (_isImport)
 		{

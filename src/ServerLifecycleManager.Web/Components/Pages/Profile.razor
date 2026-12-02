@@ -1,0 +1,60 @@
+@page "/profil"
+@attribute [Microsoft.AspNetCore.Authorization.Authorize]
+@inject IJSRuntime JS
+
+<PageTitle>Paramètres du profil</PageTitle>
+
+<MudContainer MaxWidth="MaxWidth.Medium" Class="pa-0">
+	<DevIdentifier Id="PAGE-PROFIL" />
+	<MudText Typo="Typo.h4" GutterBottom="true">Paramètres du profil</MudText>
+	<MudPaper Class="pa-4" Outlined="true" Elevation="0">
+		<MudText Typo="Typo.h6">Apparence</MudText>
+		<MudText Typo="Typo.body2">La préférence de thème est enregistrée dans ce navigateur.</MudText>
+		<MudSwitch T="bool" Value="_isDarkMode" ValueChanged="SetThemeAsync" Disabled="@(!_loaded)" Color="Color.Primary" Label="Thème sombre" />
+		@if (_error is not null)
+		{
+			<MudAlert Severity="Severity.Error" Class="mt-2">@_error</MudAlert>
+		}
+	</MudPaper>
+</MudContainer>
+
+@code {
+	[CascadingParameter] private MainLayout? Layout { get; set; }
+	private bool _isDarkMode = true;
+	private bool _loaded;
+	private string? _error;
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (!firstRender) return;
+		try
+		{
+			_isDarkMode = await JS.InvokeAsync<string?>("serverLifecycleTheme.getPreference") != "light";
+			_loaded = true;
+		}
+		catch (JSException)
+		{
+			_error = "Impossible de charger la préférence de thème dans ce navigateur.";
+		}
+		StateHasChanged();
+	}
+
+	private async Task SetThemeAsync(bool isDarkMode)
+	{
+		if (Layout is null)
+		{
+			_error = "Impossible de modifier le thème dans cette page.";
+			return;
+		}
+		try
+		{
+			await Layout.SetThemeAsync(isDarkMode);
+			_isDarkMode = isDarkMode;
+			_error = null;
+		}
+		catch (JSException)
+		{
+			_error = "Impossible d’enregistrer la préférence de thème dans ce navigateur.";
+		}
+	}
+}

@@ -14,7 +14,9 @@
 
 <div class="reform-page">
 	<MudContainer MaxWidth="MaxWidth.ExtraLarge" Class="pa-0">
+		<DevIdentifier Id="PAGE-NOUVELLE-REFORME" />
 		<MudPaper Class="reform-search-panel" Elevation="0">
+			<DevIdentifier Id="FORMULAIRE-RECHERCHE-SERVEUR" />
 			<div class="reform-search-heading">
 				<div>
 					<MudText Typo="Typo.h5">Nouvelle réforme</MudText>
@@ -51,6 +53,7 @@
 			@if (_preview is not null)
 			{
 				<section class="reform-preview" aria-labelledby="reform-preview-title">
+					<DevIdentifier Id="PANNEAU-APERCU-REFORME" />
 					<MudText Typo="Typo.subtitle1" id="reform-preview-title">@(_isDemoPreview ? "Fiche de réforme — démonstration" : "Fiche de réforme — aperçu des sources disponibles, non enregistré")</MudText>
 					@if (_isDemoPreview)
 					{
@@ -183,6 +186,7 @@
 	private bool _isDemoPreview;
 	private bool _isDemoCase;
 	private bool _isVirtualMachine;
+	private bool _nextDemoIsVirtual = Random.Shared.Next(2) == 0;
 	private int _virtualMachineDelayDays = 15;
 	private string? _diagnosticCopyMessage;
 	private DateTimeOffset? _lookupErrorAtUtc;
@@ -229,8 +233,9 @@
 		if (_isDemoCase || string.Equals(_hostname, "DAM", StringComparison.OrdinalIgnoreCase))
 		{
 			_isDemoPreview = true;
-			_isVirtualMachine = _isDemoCase;
-			_preview = CreateDemoResult(_hostname);
+			_isVirtualMachine = _nextDemoIsVirtual;
+			_nextDemoIsVirtual = !_nextDemoIsVirtual;
+			_preview = CreateDemoResult(_hostname, _isVirtualMachine);
 			UpdateInventorySummary(_preview);
 			return;
 		}
@@ -336,40 +341,48 @@
 		}
 	}
 
-	private static ServerInventoryLookupResult CreateDemoResult(string hostname)
+	private static ServerInventoryLookupResult CreateDemoResult(string hostname, bool isVirtualMachine)
 	{
+		var random = Random.Shared;
 		var fqdn = $"{hostname}.demo.example.invalid";
-		const string ipAddress = "192.0.2.25";
+		var ipAddress = $"192.0.2.{random.Next(1, 255)}";
+		var operatingSystem = random.Next(2) == 0 ? "Windows Server 2019 Datacenter" : "Windows Server 2022 Datacenter";
+		var useVCenter = isVirtualMachine && random.Next(2) == 0;
+		var memory = isVirtualMachine ? $"{new[] { 8, 16, 32 }[random.Next(3)]} Go" : $"{new[] { 64, 128, 256 }[random.Next(3)]} Go";
+		var processor = isVirtualMachine ? $"{new[] { 2, 4, 8 }[random.Next(3)]} processeurs virtuels" : "2 × Intel Xeon Silver 4314 (32 cœurs)";
+		var serial = $"DEMO-SN-{random.Next(100000, 1000000)}";
+		var now = DateTimeOffset.UtcNow;
 		const string demoMessage = "Données fictives de démonstration.";
+		const string noVm = "Aucune machine virtuelle correspondante (résultat fictif).";
 
 		return new ServerInventoryLookupResult(
 			hostname,
-			DateTimeOffset.UtcNow,
+			now,
 			new InventorySourceResult("GLPI", true, true, true, demoMessage,
 			[
 				new InventoryField("Nom", hostname),
-				new InventoryField("Type", "Serveur physique"),
-				new InventoryField("Constructeur", "Dell"),
-				new InventoryField("Modèle", "PowerEdge R650"),
-				new InventoryField("Numéro de série", "DEMO-SN-0001"),
+				new InventoryField("Type", isVirtualMachine ? "Machine virtuelle" : "Serveur physique"),
+				new InventoryField("Constructeur", isVirtualMachine ? (useVCenter ? "VMware" : "Nutanix") : "Dell"),
+				new InventoryField("Modèle", isVirtualMachine ? "Machine virtuelle" : "PowerEdge R650"),
+				new InventoryField("Numéro de série", serial),
 				new InventoryField("Adresse IP", ipAddress),
-				new InventoryField("Processeur", "2 × Intel Xeon Silver 4314 (32 cœurs)"),
-				new InventoryField("Mémoire", "64 Go"),
+				new InventoryField("Processeur", processor),
+				new InventoryField("Mémoire", memory),
 				new InventoryField("Site / emplacement", "Datacenter Paris — salle A")
 			]),
 			new InventorySourceResult("MECM", true, true, true, demoMessage,
 			[
 				new InventoryField("Nom", hostname),
-				new InventoryField("Système d’exploitation", "Windows Server 2019 Datacenter"),
+				new InventoryField("Système d’exploitation", operatingSystem),
 				new InventoryField("Domaine", "demo.example.invalid"),
 				new InventoryField("Ressource active", "Oui"),
-				new InventoryField("Machine virtuelle", "Non"),
-				new InventoryField("Dernier inventaire", "2026-11-25 16:40 UTC")
+				new InventoryField("Machine virtuelle", isVirtualMachine ? "Oui" : "Non"),
+				new InventoryField("Dernier inventaire", now.ToString("yyyy-MM-dd HH:mm 'UTC'"))
 			]),
 			new InventorySourceResult("Active Directory", true, true, true, demoMessage,
 			[
 				new InventoryField("Nom DNS", fqdn),
-				new InventoryField("Système d’exploitation", "Windows Server 2019 Datacenter"),
+				new InventoryField("Système d’exploitation", operatingSystem),
 				new InventoryField("Compte activé", "Oui"),
 				new InventoryField("Unité d’organisation", "OU=Serveurs,OU=Paris,DC=demo,DC=example,DC=invalid")
 			]),
@@ -380,8 +393,10 @@
 				new InventoryField("Enregistrements DNS PTR", $"{ipAddress} → {fqdn}"),
 				new InventoryField("Enregistrements DNS CNAME", $"intranet-demo.demo.example.invalid → {fqdn}")
 			]),
-			new InventorySourceResult("vCenter", true, true, false, "Aucune machine virtuelle correspondante (résultat fictif).", []),
-			new InventorySourceResult("Nutanix", true, true, false, "Aucune machine virtuelle correspondante (résultat fictif).", []));
+			new InventorySourceResult("vCenter", true, true, useVCenter, useVCenter ? demoMessage : noVm,
+				useVCenter ? [new InventoryField("Nom", hostname), new InventoryField("Processeur", processor), new InventoryField("Mémoire", memory)] : []),
+			new InventorySourceResult("Nutanix", true, true, isVirtualMachine && !useVCenter, isVirtualMachine && !useVCenter ? demoMessage : noVm,
+				isVirtualMachine && !useVCenter ? [new InventoryField("Nom", hostname), new InventoryField("Processeur", processor), new InventoryField("Mémoire", memory)] : []));
 	}
 
 	private void UpdateInventorySummary(ServerInventoryLookupResult result)

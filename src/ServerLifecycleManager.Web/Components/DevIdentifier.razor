@@ -1,0 +1,11 @@
+@inject IWebHostEnvironment Environment
+
+@if (Environment.IsDevelopment())
+{
+	<span class="dev-identifier" title="Repère d’interface disponible uniquement en développement">@Id</span>
+}
+
+@code {
+	[Parameter, EditorRequired]
+	public string Id { get; set; } = string.Empty;
+}

@@ -14,6 +14,7 @@
 }
 @if (_edit is null)
 {
+	<DevIdentifier Id="PANNEAU-LISTE-ROLES" />
 	<div class="admin-actions mb-3">
 		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewRole">Créer un rôle</MudButton>
 		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
@@ -46,6 +47,7 @@
 else
 {
 	<MudPaper Class="pa-4" Outlined="true" Elevation="0">
+		<DevIdentifier Id="FORMULAIRE-ROLE-RESPONSABLE" />
 		<MudText Typo="Typo.subtitle1">@(_edit.Id.HasValue ? "Modifier l’association" : "Créer un rôle")</MudText>
 		<MudTextField @bind-Value="_edit.Name" Label="Nom du rôle" MaxLength="50" Disabled="_edit.Id.HasValue" Required="true" Variant="Variant.Outlined" Class="mt-3" />
 		<MudSelect T="string" @bind-Value="_edit.PrincipalType" Label="Type d’objet AD" Variant="Variant.Outlined" Class="mt-3">

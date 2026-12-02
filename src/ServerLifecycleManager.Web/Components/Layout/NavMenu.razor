@@ -1,14 +1,16 @@
 ﻿<MudNavMenu>
-    <MudNavLink Href="/" Match="NavLinkMatch.All">Tableau de bord</MudNavLink>
-    <MudNavLink Href="/nouvelle-reforme" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.AddCircleOutline">Nouvelle réforme</MudNavLink>
+    <DevIdentifier Id="MENU-NAVIGATION" />
+    <MudNavLink Href="/" Match="NavLinkMatch.All">Tableau de bord <DevIdentifier Id="MENU-TABLEAU-BORD" /></MudNavLink>
+    <MudNavLink Href="/nouvelle-reforme" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.AddCircleOutline">Nouvelle réforme <DevIdentifier Id="MENU-NOUVELLE-REFORME" /></MudNavLink>
     <AuthorizeView>
         <Authorized>
-            <MudNavLink Href="/brouillons" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Description">Mes brouillons</MudNavLink>
+            <MudNavLink Href="/brouillons" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Description">Mes brouillons <DevIdentifier Id="MENU-BROUILLONS" /></MudNavLink>
+            <MudNavLink Href="/profil" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.AccountCircle">Paramètres du profil <DevIdentifier Id="MENU-PROFIL" /></MudNavLink>
         </Authorized>
     </AuthorizeView>
     <AuthorizeView Policy="@AuthorizationPolicies.Administrators">
         <Authorized>
-            <MudNavLink Href="/administration">Administration des intégrations</MudNavLink>
+            <MudNavLink Href="/administration">Administration des intégrations <DevIdentifier Id="MENU-ADMINISTRATION" /></MudNavLink>
         </Authorized>
     </AuthorizeView>
 </MudNavMenu>

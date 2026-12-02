@@ -11,11 +11,6 @@
         <MudButton Color="Color.Inherit" OnClick="ToggleDrawer" Class="mr-3">Menu</MudButton>
         <MudText Typo="Typo.h6">Gestion du cycle de vie des serveurs</MudText>
         <MudSpacer />
-        <MudIconButton Icon="@(_isDarkMode ? Icons.Material.Filled.LightMode : Icons.Material.Filled.DarkMode)"
-                       Color="Color.Inherit"
-                       aria-label="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
-                       title="@(_isDarkMode ? "Activer le thème clair" : "Activer le thème sombre")"
-                       OnClick="ToggleThemeAsync" />
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive">
         <MudDrawerHeader>
@@ -24,7 +19,9 @@
         <NavMenu />
     </MudDrawer>
     <MudMainContent Class="pa-6">
-        @Body
+        <CascadingValue Value="this" IsFixed="true">
+            @Body
+        </CascadingValue>
     </MudMainContent>
 </MudLayout>
 
@@ -58,10 +55,11 @@
         }
     }
 
-    private async Task ToggleThemeAsync()
+    public async Task SetThemeAsync(bool isDarkMode)
     {
-        _isDarkMode = !_isDarkMode;
-        await JS.InvokeVoidAsync("serverLifecycleTheme.setPreference", _isDarkMode);
+        await JS.InvokeVoidAsync("serverLifecycleTheme.setPreference", isDarkMode);
+        _isDarkMode = isDarkMode;
+        StateHasChanged();
     }
 
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
