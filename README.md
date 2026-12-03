@@ -15,6 +15,8 @@ Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conse
 
 En environnement `Development`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
 
+Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le script de préparation fourni doit être corrigé avant toute utilisation.
+
 ## Installation et lancement en local
 
 Depuis le répertoire racine du dépôt :
