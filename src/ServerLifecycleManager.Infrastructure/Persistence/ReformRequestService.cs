@@ -428,7 +428,8 @@ public sealed class ReformRequestService(
 		if (WorkflowRoles.ResolveBuiltIn(responsibleRole) is { } group)
 		{
 			var key = responsibleRole.ToUpperInvariant();
-			if (await dbContext.ResponsibleRoles.AsNoTracking().AnyAsync(item => item.NameKey == key, cancellationToken))
+			var groupKey = group.ToUpperInvariant();
+			if (await dbContext.ResponsibleRoles.AsNoTracking().AnyAsync(item => item.NameKey == key || item.NameKey == groupKey, cancellationToken))
 			{
 				logger.LogError("Le rôle intégré {Role} entre en conflit avec un rôle personnalisé ; accès refusé.", responsibleRole);
 				return false;
