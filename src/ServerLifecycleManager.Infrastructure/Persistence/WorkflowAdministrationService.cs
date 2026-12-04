@@ -145,7 +145,7 @@ public sealed class WorkflowAdministrationService(ServerLifecycleManagerDbContex
 	private static string? GetAdministratorName(ClaimsPrincipal user)
 	{
 		var userName = user.Identity?.Name?.Trim();
-		return user.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(userName) && userName.Length <= 256 && user.IsInRole("SRVREF_ADMIN")
+		return user.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(userName) && userName.Length <= 256 && user.IsInRole(WorkflowRoles.Admin)
 			? userName
 			: null;
 	}

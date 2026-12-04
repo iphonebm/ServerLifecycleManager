@@ -4,14 +4,23 @@ namespace ServerLifecycleManager.Application.Workflows;
 
 public static class WorkflowRoles
 {
-	public static readonly IReadOnlyList<string> All =
-	[
-		"SRVREF_DEMANDEUR",
-		"SRVREF_TECHNICIEN",
-		"SRVREF_VALIDATEUR",
-		"SRVREF_EXPLOITATION",
-		"SRVREF_ADMIN"
-	];
+	public const string Admin = "SLM__Admin";
+	public const string Technicien = "SLM__Technicien";
+	public const string Exploitation = "SLM__Exploitation";
+	public const string Demandeur = "SLM__Demandeur";
+	public const string Validateur = "SLM__Validateur";
+
+	public static readonly IReadOnlyList<string> All = [Admin, Technicien, Exploitation, Demandeur, Validateur];
+
+	public static string? ResolveBuiltIn(string role) => role.ToUpperInvariant() switch
+	{
+		"SRVREF_ADMIN" or "SLM__ADMIN" => Admin,
+		"SRVREF_TECHNICIEN" or "SLM__TECHNICIEN" => Technicien,
+		"SRVREF_EXPLOITATION" or "SLM__EXPLOITATION" => Exploitation,
+		"SRVREF_DEMANDEUR" or "SLM__DEMANDEUR" => Demandeur,
+		"SRVREF_VALIDATEUR" or "SLM__VALIDATEUR" => Validateur,
+		_ => null
+	};
 }
 
 public static class WorkflowMachineTypes

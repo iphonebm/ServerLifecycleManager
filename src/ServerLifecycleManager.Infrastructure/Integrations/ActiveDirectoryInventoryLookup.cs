@@ -14,7 +14,7 @@ public sealed class ActiveDirectoryInventoryLookup(IIntegrationConnectorSettings
 		CancellationToken cancellationToken = default)
 	{
 		var types = ServerLifecycleManager.Application.Workflows.DirectoryPrincipalTypes.All;
-		if (user.Identity?.IsAuthenticated != true || !user.IsInRole("SRVREF_ADMIN"))
+		if (user.Identity?.IsAuthenticated != true || !user.IsInRole(ServerLifecycleManager.Application.Workflows.WorkflowRoles.Admin))
 		{
 			return new(false, null, "La vérification est réservée aux administrateurs.");
 		}

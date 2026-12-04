@@ -192,7 +192,7 @@ else
 				Id = step.Id, Name = step.Name, Description = step.Description, Mode = step.Mode,
 				IsRequired = step.IsRequired,
 				ResponsibleRole = _roles.Contains(step.ResponsibleRole) ? step.ResponsibleRole : string.Empty,
-				LegacyRole = _roles.Contains(step.ResponsibleRole) ? null : step.ResponsibleRole
+				LegacyRole = _roles.Contains(step.ResponsibleRole) ? null : WorkflowRoles.ResolveBuiltIn(step.ResponsibleRole) ?? step.ResponsibleRole
 			}).ToList()
 		};
 	}
@@ -237,8 +237,8 @@ else
 				{
 					Name = step.Name, Description = step.Description, Mode = step.Mode, IsRequired = step.IsRequired,
 					ResponsibleRole = _roles.Contains(step.ResponsibleRole) ? step.ResponsibleRole : string.Empty,
-					LegacyRole = WorkflowRoles.All.Contains(step.ResponsibleRole) ? step.ResponsibleRole : null,
-					MissingRole = !_roles.Contains(step.ResponsibleRole) && !WorkflowRoles.All.Contains(step.ResponsibleRole) ? step.ResponsibleRole : null
+					LegacyRole = _roles.Contains(step.ResponsibleRole) ? null : WorkflowRoles.ResolveBuiltIn(step.ResponsibleRole),
+					MissingRole = !_roles.Contains(step.ResponsibleRole) && WorkflowRoles.ResolveBuiltIn(step.ResponsibleRole) is null ? step.ResponsibleRole : null
 				}).ToList()
 			};
 			_isImport = true;

@@ -161,7 +161,7 @@ public sealed class WorkflowStepEntity
 	public string Description { get; set; } = string.Empty;
 	public string Mode { get; set; } = "Manuel";
 	public bool IsRequired { get; set; } = true;
-	public string ResponsibleRole { get; set; } = "SRVREF_TECHNICIEN";
+	public string ResponsibleRole { get; set; } = ServerLifecycleManager.Application.Workflows.WorkflowRoles.Technicien;
 }
 
 public sealed class ReformRequestStepEntity

@@ -271,7 +271,7 @@ public sealed class ReformRequestService(
 	{
 		var userName = user.Identity?.Name?.Trim();
 		if (user.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(userName) || userName.Length > 256
-			|| !(user.IsInRole("SRVREF_TECHNICIEN") || user.IsInRole("SRVREF_EXPLOITATION") || user.IsInRole("SRVREF_ADMIN")))
+			|| !(user.IsInRole(WorkflowRoles.Technicien) || user.IsInRole(WorkflowRoles.Exploitation) || user.IsInRole(WorkflowRoles.Admin)))
 		{
 			return new ReformDraftOperationResult(false, "Cette confirmation est réservée aux techniciens, à l’exploitation et aux administrateurs.");
 		}
@@ -420,14 +420,20 @@ public sealed class ReformRequestService(
 		string responsibleRole,
 		CancellationToken cancellationToken)
 	{
-		if (user.IsInRole("SRVREF_ADMIN"))
+		if (user.IsInRole(WorkflowRoles.Admin))
 		{
 			return true;
 		}
 
-		if (WorkflowRoles.All.Contains(responsibleRole))
+		if (WorkflowRoles.ResolveBuiltIn(responsibleRole) is { } group)
 		{
-			return user.IsInRole(responsibleRole);
+			var key = responsibleRole.ToUpperInvariant();
+			if (await dbContext.ResponsibleRoles.AsNoTracking().AnyAsync(item => item.NameKey == key, cancellationToken))
+			{
+				logger.LogError("Le rôle intégré {Role} entre en conflit avec un rôle personnalisé ; accès refusé.", responsibleRole);
+				return false;
+			}
+			return user.IsInRole(group);
 		}
 
 		var roleKey = responsibleRole.ToUpperInvariant();

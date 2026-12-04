@@ -5,7 +5,6 @@
     <AuthorizeView>
         <Authorized>
             <MudNavLink Href="/brouillons" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.Description">Mes brouillons <DevIdentifier Id="MENU-BROUILLONS" /></MudNavLink>
-            <MudNavLink Href="/profil" Match="NavLinkMatch.All" Icon="@Icons.Material.Filled.AccountCircle">Paramètres du profil <DevIdentifier Id="MENU-PROFIL" /></MudNavLink>
         </Authorized>
     </AuthorizeView>
     <AuthorizeView Policy="@AuthorizationPolicies.Administrators">

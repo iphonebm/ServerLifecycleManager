@@ -32,7 +32,7 @@ public sealed class ResponsibleRoleService(ServerLifecycleManagerDbContext dbCon
 		var slash = principal.IndexOf('\\');
 		if (principal.Length > 256 || slash <= 0 || slash == principal.Length - 1 || principal.LastIndexOf('\\') != slash || principal.Any(char.IsControl))
 			return new(false, "Renseignez le compte ou groupe au format DOMAINE\\nom.");
-		if (WorkflowRoles.All.Any(role => string.Equals(role, name, StringComparison.OrdinalIgnoreCase)))
+		if (WorkflowRoles.ResolveBuiltIn(name) is not null)
 			return new(false, "Ce nom est réservé à un rôle existant.");
 
 		try
@@ -102,6 +102,6 @@ public sealed class ResponsibleRoleService(ServerLifecycleManagerDbContext dbCon
 	private static string? AdministratorName(ClaimsPrincipal user)
 	{
 		var name = user.Identity?.Name?.Trim();
-		return user.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(name) && name.Length <= 256 && user.IsInRole("SRVREF_ADMIN") ? name : null;
+		return user.Identity?.IsAuthenticated == true && !string.IsNullOrWhiteSpace(name) && name.Length <= 256 && user.IsInRole(WorkflowRoles.Admin) ? name : null;
 	}
 }

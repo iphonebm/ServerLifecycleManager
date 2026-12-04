@@ -19,6 +19,16 @@
 		<MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="NewRole">Créer un rôle</MudButton>
 		<MudButton Variant="Variant.Outlined" OnClick="LoadAsync">Actualiser</MudButton>
 	</div>
+	<MudText Typo="Typo.subtitle1" Class="mb-2">Rôles intégrés</MudText>
+	<MudText Typo="Typo.body2" Class="mb-3">Ces rôles sont associés au groupe Windows du même nom. Leur association est fixe ; les groupes et leurs membres se gèrent dans Windows ou Active Directory. Leur existence n’est pas vérifiée ici.</MudText>
+	@foreach (var role in WorkflowRoles.All)
+	{
+		<MudPaper Class="pa-4 mb-2" Outlined="true" Elevation="0" @key="role">
+			<MudText Typo="Typo.subtitle1">@role</MudText>
+			<MudText Typo="Typo.body2">Groupe Windows : @role</MudText>
+		</MudPaper>
+	}
+	<MudText Typo="Typo.subtitle1" Class="mt-4 mb-2">Rôles personnalisés</MudText>
 	@if (_loaded && _roles.Count == 0)
 	{
 		<MudText>Aucun rôle personnalisé.</MudText>

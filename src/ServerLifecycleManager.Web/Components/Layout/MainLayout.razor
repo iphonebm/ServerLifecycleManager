@@ -11,6 +11,14 @@
         <MudButton Color="Color.Inherit" OnClick="ToggleDrawer" Class="mr-3">Menu</MudButton>
         <MudText Typo="Typo.h6">Gestion du cycle de vie des serveurs</MudText>
         <MudSpacer />
+        <AuthorizeView>
+            <Authorized>
+                <DevIdentifier Id="MENU-PROFIL" />
+                <MudTooltip Text="Paramètres du profil">
+                    <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" Href="/profil" aria-label="Paramètres du profil" />
+                </MudTooltip>
+            </Authorized>
+        </AuthorizeView>
     </MudAppBar>
     <MudDrawer @bind-Open="_drawerOpen" Elevation="1" Variant="DrawerVariant.Responsive">
         <MudDrawerHeader>

@@ -299,3 +299,35 @@ BEGIN
 END;
 COMMIT;
 GO
+
+BEGIN TRANSACTION;
+IF NOT EXISTS (SELECT 1 FROM [__EFMigrationsHistory] WHERE [MigrationId] = N'20261204170000_RenameBuiltInWorkflowRoles')
+BEGIN
+    IF EXISTS (SELECT 1 FROM [ResponsibleRoles] WHERE [NameKey] IN
+        (N'SLM__ADMIN', N'SLM__TECHNICIEN', N'SLM__EXPLOITATION', N'SLM__DEMANDEUR', N'SLM__VALIDATEUR'))
+        THROW 51000, 'Un role personnalise porte un nom SLM reserve. Renommez-le avant la migration.', 1;
+
+    UPDATE [WorkflowSteps]
+    SET [ResponsibleRole] = CASE UPPER([ResponsibleRole])
+        WHEN N'SRVREF_ADMIN' THEN N'SLM__Admin'
+        WHEN N'SRVREF_TECHNICIEN' THEN N'SLM__Technicien'
+        WHEN N'SRVREF_EXPLOITATION' THEN N'SLM__Exploitation'
+        WHEN N'SRVREF_DEMANDEUR' THEN N'SLM__Demandeur'
+        WHEN N'SRVREF_VALIDATEUR' THEN N'SLM__Validateur'
+    END
+    WHERE UPPER([ResponsibleRole]) IN (N'SRVREF_ADMIN', N'SRVREF_TECHNICIEN', N'SRVREF_EXPLOITATION', N'SRVREF_DEMANDEUR', N'SRVREF_VALIDATEUR');
+
+    UPDATE [ReformRequestSteps]
+    SET [ResponsibleRole] = CASE UPPER([ResponsibleRole])
+        WHEN N'SRVREF_ADMIN' THEN N'SLM__Admin'
+        WHEN N'SRVREF_TECHNICIEN' THEN N'SLM__Technicien'
+        WHEN N'SRVREF_EXPLOITATION' THEN N'SLM__Exploitation'
+        WHEN N'SRVREF_DEMANDEUR' THEN N'SLM__Demandeur'
+        WHEN N'SRVREF_VALIDATEUR' THEN N'SLM__Validateur'
+    END
+    WHERE UPPER([ResponsibleRole]) IN (N'SRVREF_ADMIN', N'SRVREF_TECHNICIEN', N'SRVREF_EXPLOITATION', N'SRVREF_DEMANDEUR', N'SRVREF_VALIDATEUR');
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261204170000_RenameBuiltInWorkflowRoles', N'10.0.12');
+END;
+COMMIT;
+GO
