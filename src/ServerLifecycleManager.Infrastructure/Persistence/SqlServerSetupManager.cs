@@ -170,7 +170,17 @@ public sealed class SqlServerSetupManager(
 				await dbContext.Database.MigrateAsync(cancellationToken);
 			}
 
-			await SaveConnectionStringAsync(databaseConnectionString, cancellationToken);
+			try
+			{
+				await SaveConnectionStringAsync(databaseConnectionString, cancellationToken);
+			}
+			catch (DatabaseSettingsSaveException exception)
+			{
+				logger.LogError("SQL Server connection settings save failed during {Stage}: {ExceptionType}, HResult {HResult:X8}.",
+					exception.Stage, exception.InnerException!.GetType().Name, exception.InnerException.HResult);
+				return new DatabaseSchemaUpdateResult(false,
+					"La base a été initialisée et les migrations appliquées, mais la connexion n’a pas été enregistrée. " + exception.UserMessage);
+			}
 			configuration[ConnectionStringConfigurationKey] = databaseConnectionString;
 			_loadError = null;
 			return new DatabaseSchemaUpdateResult(true,
@@ -190,9 +200,8 @@ public sealed class SqlServerSetupManager(
 		}
 		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException)
 		{
-			logger.LogError("SQL Server database connection settings could not be saved: {ExceptionType}", exception.GetType().Name);
-			return new DatabaseSchemaUpdateResult(false,
-				"La base a été initialisée, mais les paramètres de connexion n’ont pas pu être enregistrés de manière sécurisée. Vérifiez les droits d’écriture et les clés de protection des données.");
+			logger.LogError("SQL Server database setup failed: {ExceptionType}, HResult {HResult:X8}.", exception.GetType().Name, exception.HResult);
+			return new DatabaseSchemaUpdateResult(false, "L’installation a échoué avant confirmation de l’enregistrement de la connexion. Vérifiez les journaux du serveur et l’état des migrations avant de réessayer.");
 		}
 	}
 
@@ -285,27 +294,59 @@ public sealed class SqlServerSetupManager(
 		await _settingsLock.WaitAsync(cancellationToken);
 		try
 		{
-			var path = GetSettingsFilePath();
-			var directory = Path.GetDirectoryName(path)!;
-			Directory.CreateDirectory(directory);
-			var temporaryPath = path + ".tmp";
+			string protectedConnectionString;
 			try
 			{
-				await File.WriteAllTextAsync(temporaryPath, _protector.Protect(connectionString), cancellationToken);
-				File.Move(temporaryPath, path, overwrite: true);
+				protectedConnectionString = _protector.Protect(connectionString);
 			}
-			finally
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException)
+			{
+				throw new DatabaseSettingsSaveException("protection", $"La protection des données a échoué ({exception.GetType().Name}, code 0x{exception.HResult:X8}). Vérifiez la persistance des clés Data Protection, le profil et les droits de l’identité du pool IIS ; consultez les journaux du serveur.", exception);
+			}
+
+			await WriteProtectedConnectionStringAsync(GetSettingsFilePath(), protectedConnectionString, cancellationToken);
+		}
+		finally
+		{
+			_settingsLock.Release();
+		}
+	}
+
+	private async Task WriteProtectedConnectionStringAsync(string path, string protectedConnectionString, CancellationToken cancellationToken)
+	{
+		var directory = Path.GetDirectoryName(path)!;
+		var temporaryPath = path + ".tmp";
+		try
+		{
+			Directory.CreateDirectory(directory);
+			await File.WriteAllTextAsync(temporaryPath, protectedConnectionString, cancellationToken);
+			File.Move(temporaryPath, path, overwrite: true);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+		{
+			throw new DatabaseSettingsSaveException("storage", $"Écriture impossible dans « {directory} » ({exception.GetType().Name}, code 0x{exception.HResult:X8}). Vérifiez les droits de modification de l’identité du pool IIS et l’espace disque.", exception);
+		}
+		finally
+		{
+			try
 			{
 				if (File.Exists(temporaryPath))
 				{
 					File.Delete(temporaryPath);
 				}
 			}
+			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+			{
+				logger.LogWarning("Temporary SQL settings file could not be removed: {ExceptionType}, HResult {HResult:X8}.", exception.GetType().Name, exception.HResult);
+			}
 		}
-		finally
-		{
-			_settingsLock.Release();
-		}
+	}
+
+	private sealed class DatabaseSettingsSaveException(string stage, string userMessage, Exception innerException)
+		: Exception(userMessage, innerException)
+	{
+		public string Stage { get; } = stage;
+		public string UserMessage { get; } = userMessage;
 	}
 
 	private static string GetSettingsFilePath()
