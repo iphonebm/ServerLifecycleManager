@@ -26,6 +26,8 @@ Le nom ou l'adresse d'accès est fourni au lancement via `HostName` ; pour un ce
 
 Utiliser `Staging` pour la préproduction, jamais `Development` sur un serveur exposé : en développement une identité fictive reçoit les droits administrateur. Ne pas interpréter le succès de publication comme une vérification d'accès.
 
+Pour conserver `Staging` lors de la publication IIS depuis Visual Studio, ajouter `<EnvironmentName>Staging</EnvironmentName>` dans le `PropertyGroup` du profil `.pubxml` de préproduction. Le SDK génère alors la variable `ASPNETCORE_ENVIRONMENT` dans le `web.config` publié. Les profils `.pubxml` sont locaux et ignorés par Git : reproduire ce réglage sur chaque poste de publication, sans versionner les adresses ni les identifiants. Ne pas appliquer ce réglage au profil de production. Vérifier le `web.config` et l'environnement affiché dans le bandeau après publication ; des variables configurées ailleurs peuvent entrer en conflit.
+
 ## Vérifications avant utilisation
 
 1. Installer IIS, l'authentification Windows, le Hosting Bundle .NET 10 et Web Deploy à partir de médias vérifiés ; redémarrer si nécessaire. Configurer HTTPS et une restriction réseau adaptée pour le site et le service de publication.
