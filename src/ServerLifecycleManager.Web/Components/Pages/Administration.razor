@@ -152,20 +152,24 @@
 				{
 					<MudAlert Severity="@(_databaseSettings?.IsConfigured == true ? Severity.Info : Severity.Warning)" Dense="true" Class="mb-3">@_databaseSettingsMessage</MudAlert>
 				}
-				<MudText Typo="Typo.body2" Class="mb-4">Renseignez le serveur et le nom de la base. L’authentification SQL utilise le login et le mot de passe ci-dessous ; cochez l’authentification Windows pour utiliser l’identité du processus. Le serveur doit accepter TLS avec un certificat approuvé. Après validation, l’application peut créer la base et appliquer toutes les migrations. Les paramètres sont enregistrés chiffrés sur le serveur ; redémarrez ensuite l’application.</MudText>
+				<MudText Typo="Typo.body2" Class="mb-4">Renseignez le serveur et le nom de la base. L’authentification SQL utilise le login et le mot de passe ci-dessous ; cochez l’authentification Windows pour utiliser l’identité du processus. Le serveur doit accepter TLS avec un certificat approuvé, sauf dérogation explicite en préproduction. Après validation, l’application peut créer la base et appliquer toutes les migrations. Les paramètres sont enregistrés chiffrés sur le serveur ; redémarrez ensuite l’application.</MudText>
 				<MudGrid Spacing="2">
-					<MudItem xs="12" md="8"><MudTextField T="string" @bind-Value="_databaseServer" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Serveur SQL" Placeholder="sql.exemple.intra ou serveur\\instance" Variant="Variant.Outlined" MaxLength="256" Required="true" /></MudItem>
-					<MudItem xs="12" md="4"><MudTextField T="string" @bind-Value="_databaseName" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Nom de la base" Placeholder="ServerLifecycleManager" Variant="Variant.Outlined" MaxLength="128" Required="true" /></MudItem>
-					<MudItem xs="12"><MudCheckBox T="bool" @bind-Value="_databaseUseWindowsAuthentication" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Utiliser l’authentification Windows" Color="Color.Primary" /></MudItem>
-					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databaseUsername" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Login SQL" Variant="Variant.Outlined" MaxLength="128" Required="@(!_databaseUseWindowsAuthentication)" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
-					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databasePassword" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Mot de passe SQL" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_databaseHasPassword ? "Laisser vide pour conserver le mot de passe actuel" : "Saisir le mot de passe")" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
+					<MudItem xs="12" md="8"><MudTextField T="string" @bind-Value="_databaseServer" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Serveur SQL" Placeholder="sql.exemple.intra ou serveur\\instance" Variant="Variant.Outlined" MaxLength="256" Required="true" Disabled="_updatingSchema" /></MudItem>
+					<MudItem xs="12" md="4"><MudTextField T="string" @bind-Value="_databaseName" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Nom de la base" Placeholder="ServerLifecycleManager" Variant="Variant.Outlined" MaxLength="128" Required="true" Disabled="_updatingSchema" /></MudItem>
+					<MudItem xs="12"><MudCheckBox T="bool" @bind-Value="_databaseUseWindowsAuthentication" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Utiliser l’authentification Windows" Color="Color.Primary" Disabled="_updatingSchema" /></MudItem>
+					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databaseUsername" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Login SQL" Variant="Variant.Outlined" MaxLength="128" Required="@(!_databaseUseWindowsAuthentication)" Disabled="@(_databaseUseWindowsAuthentication || _updatingSchema)" /></MudItem>
+					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databasePassword" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Mot de passe SQL" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_databaseHasPassword ? "Laisser vide pour conserver le mot de passe actuel" : "Saisir le mot de passe")" Disabled="@(_databaseUseWindowsAuthentication || _updatingSchema)" /></MudItem>
 				</MudGrid>
 				@if (Environment.IsDevelopment() || Environment.IsStaging())
 				{
-					<MudCheckBox T="bool" @bind-Value="_databaseSkipCertificateValidationForTest" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Tester sans vérifier le certificat SQL (préproduction uniquement)" Color="Color.Warning" />
+					<MudCheckBox T="bool" @bind-Value="_databaseSkipCertificateValidationForTest" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="@(Environment.IsStaging() ? "Ne pas vérifier le certificat SQL (préproduction uniquement)" : "Tester sans vérifier le certificat SQL")" Color="Color.Warning" Disabled="_updatingSchema" />
 					@if (_databaseSkipCertificateValidationForTest)
 					{
-						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Le chiffrement reste actif, mais l’identité du serveur SQL n’est pas vérifiée : des identifiants et données peuvent être exposés à un serveur usurpé. Utilisez uniquement un environnement isolé. Ce test ne permet ni de créer la base ni d’enregistrer la connexion.</MudAlert>
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Le chiffrement reste actif, mais l’identité du serveur SQL n’est pas vérifiée : des identifiants et données peuvent être exposés à un serveur usurpé. Utilisez uniquement un environnement isolé. @(Environment.IsStaging() ? "Cette dérogation sera enregistrée et utilisée pour la base tant que l’application est en Staging." : "En Development, cette option ne s’applique qu’au test.")</MudAlert>
+					}
+					else if (_databaseSettings?.TrustServerCertificate == true)
+					{
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">La connexion actuellement enregistrée utilise toujours la dérogation. Testez puis installez le schéma avec la validation activée pour enregistrer le nouveau choix.</MudAlert>
 					}
 				}
 				<div class="admin-actions mt-4">
@@ -371,6 +375,7 @@
 		_databaseUsername = _databaseSettings.Username;
 		_databaseUseWindowsAuthentication = _databaseSettings.UseWindowsAuthentication;
 		_databaseHasPassword = _databaseSettings.HasPassword;
+		_databaseSkipCertificateValidationForTest = _databaseSettings.TrustServerCertificate;
 		_databaseSettingsMessage = _databaseSettings.Message;
 		await LoadConnectorSettingsAsync();
 		await LoadSmtpSettingsAsync();
@@ -596,7 +601,7 @@
 		_databaseConnectionTested = false;
 		var settings = GetSqlServerConnectionSettings();
 		var skipValidation = _databaseSkipCertificateValidationForTest;
-		AddSqlConsoleEntry($"Test de connexion démarré — authentification {(settings.UseWindowsAuthentication ? "Windows (identité du processus)" : "SQL")}, {(skipValidation ? "certificat non vérifié (test uniquement)" : "validation TLS habituelle")}.");
+		AddSqlConsoleEntry($"Test de connexion démarré — authentification {(settings.UseWindowsAuthentication ? "Windows (identité du processus)" : "SQL")}, {(skipValidation ? "certificat non vérifié" : "validation TLS habituelle")}.");
 		var completed = false;
 		try
 		{
@@ -606,7 +611,7 @@
 			if (skipValidation == _databaseSkipCertificateValidationForTest && settings == GetSqlServerConnectionSettings())
 			{
 				_sqlServerResult = result;
-				_databaseConnectionTested = result.IsSuccess && !skipValidation;
+				_databaseConnectionTested = result.IsSuccess && (!skipValidation || Environment.IsStaging());
 			}
 		}
 		finally
@@ -628,17 +633,19 @@
 	private async Task ApplySchemaAsync()
 	{
 		_updatingSchema = true;
-		AddSqlConsoleEntry("Création de la base et installation du schéma démarrées avec validation TLS habituelle.");
+		var settings = GetSqlServerConnectionSettings();
+		var skipValidation = _databaseSkipCertificateValidationForTest;
+		AddSqlConsoleEntry($"Création de la base et installation du schéma démarrées : {(skipValidation ? "certificat non vérifié" : "validation TLS habituelle")}.");
 		var completed = false;
 		try
 		{
-			_schemaResult = await SqlServerSetupManager.CreateDatabaseAndApplyMigrationsAsync(GetSqlServerConnectionSettings());
+			_schemaResult = await SqlServerSetupManager.CreateDatabaseAndApplyMigrationsAsync(settings, skipValidation);
 			completed = true;
 			AddSqlConsoleEntry($"Installation du schéma {(_schemaResult.IsSuccess ? "réussie" : "échouée")} : {_schemaResult.Message}");
 			_databaseConnectionTested = false;
 			if (_schemaResult.IsSuccess)
 			{
-				_databasePassword = string.Empty;
+				if (settings == GetSqlServerConnectionSettings()) _databasePassword = string.Empty;
 				_databaseSettings = SqlServerSetupManager.GetSettings();
 				_databaseHasPassword = _databaseSettings.HasPassword;
 				_databaseSettingsMessage = _databaseSettings.Message;

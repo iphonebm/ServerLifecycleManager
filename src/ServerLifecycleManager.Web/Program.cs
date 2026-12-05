@@ -45,7 +45,7 @@ builder.Services.AddDbContext<ServerLifecycleManagerDbContext>(options =>
     var connectionString = builder.Configuration.GetConnectionString("ServerLifecycleManager");
     options.UseSqlServer(string.IsNullOrWhiteSpace(connectionString)
         ? string.Empty
-        : DatabaseConnectionStringPolicy.EnforceTransportSecurity(connectionString));
+        : DatabaseConnectionStringPolicy.EnforceTransportSecurity(connectionString, builder.Environment.IsStaging()));
 });
 builder.Services.AddScoped<ISmtpGatewaySettingsManager, SmtpGatewaySettingsManager>();
 builder.Services.AddScoped<IIntegrationConnectorSettingsManager, IntegrationConnectorSettingsManager>();

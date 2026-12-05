@@ -41,7 +41,8 @@ public sealed class SqlServerSetupManager(
 				builder.IntegratedSecurity,
 				!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog),
 				!builder.IntegratedSecurity && !string.IsNullOrWhiteSpace(builder.Password),
-				_loadError ?? string.Empty);
+				_loadError ?? string.Empty,
+				environment.IsStaging() && !DatabaseConnectionStringPolicy.IsWidNamedPipe(builder.DataSource) && builder.TrustServerCertificate);
 		}
 		catch (ArgumentException)
 		{
@@ -107,7 +108,9 @@ public sealed class SqlServerSetupManager(
 			await TestSqlConnectionAsync(masterConnectionString, cancellationToken);
 			return new IntegrationConnectionStatus("SQL Server", true,
 				skipCertificateValidationForTest
-					? "Test réussi avec TLS, mais sans vérification de l’identité du serveur. Ce test ne permet pas de créer la base ni d’enregistrer la connexion."
+					? environment.IsStaging()
+						? "Test réussi avec TLS sans vérification de l’identité du serveur. Vous pouvez installer le schéma avec cette dérogation en préproduction."
+						: "Test réussi avec TLS sans vérification de l’identité du serveur. En développement, ce test ne permet pas d’enregistrer la connexion."
 					: "Connexion au serveur SQL et authentification vérifiées. Vous pouvez maintenant créer la base et appliquer son schéma.", DateTimeOffset.UtcNow);
 		}
 		catch (SqlException exception)
@@ -123,11 +126,25 @@ public sealed class SqlServerSetupManager(
 
 	public async Task<DatabaseSchemaUpdateResult> CreateDatabaseAndApplyMigrationsAsync(
 		SqlServerConnectionSettings settings,
+		bool trustServerCertificate = false,
 		CancellationToken cancellationToken = default)
 	{
+		if (trustServerCertificate && !environment.IsStaging())
+		{
+			return new DatabaseSchemaUpdateResult(false, "La création sans validation du certificat est réservée à l’environnement Staging.");
+		}
 		if (!TryBuildConnectionStrings(settings, out var databaseConnectionString, out var error))
 		{
 			return new DatabaseSchemaUpdateResult(false, error!);
+		}
+		if (trustServerCertificate && DatabaseConnectionStringPolicy.IsWidNamedPipe(settings.Server))
+		{
+			return new DatabaseSchemaUpdateResult(false, "La validation du certificat ne s’applique pas au canal nommé local WID ; désactivez cette option.");
+		}
+		if (trustServerCertificate)
+		{
+			logger.LogWarning("SQL Server database setup requested without certificate validation in Staging.");
+			databaseConnectionString = new SqlConnectionStringBuilder(databaseConnectionString) { TrustServerCertificate = true }.ConnectionString;
 		}
 
 		try
@@ -157,7 +174,8 @@ public sealed class SqlServerSetupManager(
 			configuration[ConnectionStringConfigurationKey] = databaseConnectionString;
 			_loadError = null;
 			return new DatabaseSchemaUpdateResult(true,
-				$"La base « {databaseName} » est prête : elle a été créée si nécessaire et toutes les migrations ont été appliquées. Redémarrez l’application pour que tous les services utilisent cette connexion.");
+				$"La base « {databaseName} » est prête : elle a été créée si nécessaire et toutes les migrations ont été appliquées. Redémarrez l’application pour que tous les services utilisent cette connexion."
+				+ (trustServerCertificate ? " En Staging, le certificat SQL ne sera pas vérifié pour cette connexion." : string.Empty));
 		}
 		catch (SqlException exception)
 		{

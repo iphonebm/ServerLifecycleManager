@@ -28,6 +28,10 @@ Utiliser `Staging` pour la préproduction, jamais `Development` sur un serveur e
 
 Pour conserver `Staging` lors de la publication IIS depuis Visual Studio, ajouter `<EnvironmentName>Staging</EnvironmentName>` dans le `PropertyGroup` du profil `.pubxml` de préproduction. Le SDK génère alors la variable `ASPNETCORE_ENVIRONMENT` dans le `web.config` publié. Les profils `.pubxml` sont locaux et ignorés par Git : reproduire ce réglage sur chaque poste de publication, sans versionner les adresses ni les identifiants. Ne pas appliquer ce réglage au profil de production. Vérifier le `web.config` et l'environnement affiché dans le bandeau après publication ; des variables configurées ailleurs peuvent entrer en conflit.
 
+Dans l'onglet **Base de données**, un administrateur peut tester la connexion puis créer la base et installer les migrations. En `Staging` seulement, la case de certificat non vérifié permet également cette installation et enregistre la dérogation pour la connexion de l'application. TLS reste actif, mais l'identité du serveur n'est pas vérifiée : limiter cette option à un réseau isolé et préférer un certificat approuvé. La connexion applicative valide toujours le certificat hors `Staging`. Les commandes EF en ligne de commande continuent à exiger un certificat approuvé.
+
+Avec l'authentification Windows, SQL Server voit l'identité du pool IIS, pas celle de l'utilisateur du navigateur. Cette identité doit pouvoir se connecter à `master`, disposer de `CREATE DATABASE` si la base n'existe pas et des droits nécessaires pour appliquer les migrations. Le rôle `db_owner` dans une base existante ne confère pas `CREATE DATABASE` au niveau serveur. Réduire les droits après installation selon les besoins d'exploitation.
+
 ## Vérifications avant utilisation
 
 1. Installer IIS, l'authentification Windows, le Hosting Bundle .NET 10 et Web Deploy à partir de médias vérifiés ; redémarrer si nécessaire. Configurer HTTPS et une restriction réseau adaptée pour le site et le service de publication.

@@ -6,11 +6,12 @@ public static class DatabaseConnectionStringPolicy
 {
 	private const string WidNamedPipe = @"np:\\.\pipe\MICROSOFT##WID\tsql\query";
 
-	public static string EnforceTransportSecurity(string connectionString)
+	public static string EnforceTransportSecurity(string connectionString, bool allowUntrustedCertificate = false)
 	{
 		var builder = new SqlConnectionStringBuilder(connectionString);
-		builder.Encrypt = !IsWidNamedPipe(builder.DataSource);
-		builder.TrustServerCertificate = false;
+		var isWid = IsWidNamedPipe(builder.DataSource);
+		builder.Encrypt = !isWid;
+		builder.TrustServerCertificate = !isWid && allowUntrustedCertificate && builder.TrustServerCertificate;
 		return builder.ConnectionString;
 	}
 

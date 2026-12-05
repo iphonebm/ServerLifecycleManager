@@ -3,6 +3,7 @@ using System.Net;
 using System.Net.Http.Headers;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -16,6 +17,7 @@ public sealed class IntegrationConnectionTester(
 	IHttpClientFactory httpClientFactory,
 	IIntegrationConnectorSettingsManager connectorSettingsManager,
 	IConfiguration configuration,
+	IHostEnvironment environment,
 	ActiveDirectoryInventoryLookup activeDirectoryInventoryLookup,
 	VCenterInventoryLookup vCenterInventoryLookup,
 	NutanixInventoryLookup nutanixInventoryLookup,
@@ -156,8 +158,7 @@ public sealed class IntegrationConnectionTester(
 				return Failure("Windows Internal Database", "WID requiert l’authentification Windows via son canal nommé local.");
 			}
 
-			builder.Encrypt = !isWid;
-			builder.TrustServerCertificate = false;
+			builder = new SqlConnectionStringBuilder(DatabaseConnectionStringPolicy.EnforceTransportSecurity(builder.ConnectionString, environment.IsStaging()));
 			builder.ConnectTimeout = Math.Clamp(builder.ConnectTimeout, 1, 30);
 
 			await using var connection = new SqlConnection(builder.ConnectionString);
@@ -171,7 +172,9 @@ public sealed class IntegrationConnectionTester(
 			return result is int value && value == 1
 				? Success("SQL Server", isWid
 					? "Connexion locale à WID par canal nommé avec authentification Windows vérifiée. Le canal local ne transporte pas de session TLS."
-					: "Connexion SQL Server chiffrée avec validation du certificat et requête de test exécutée.")
+					: builder.TrustServerCertificate
+						? "Connexion SQL Server chiffrée sans validation du certificat en Staging ; requête de test exécutée."
+						: "Connexion SQL Server chiffrée avec validation du certificat et requête de test exécutée.")
 				: Failure("SQL Server", "La connexion a répondu, mais la requête de test n’a pas retourné le résultat attendu.");
 		}
 		catch (SqlException exception)

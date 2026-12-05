@@ -16,7 +16,8 @@ public sealed record SqlServerConnectionAdminSettings(
 	bool UseWindowsAuthentication,
 	bool IsConfigured,
 	bool HasPassword,
-	string Message);
+	string Message,
+	bool TrustServerCertificate = false);
 
 public interface ISqlServerSetupManager
 {
@@ -31,5 +32,6 @@ public interface ISqlServerSetupManager
 
 	Task<DatabaseSchemaUpdateResult> CreateDatabaseAndApplyMigrationsAsync(
 		SqlServerConnectionSettings settings,
+		bool trustServerCertificate = false,
 		CancellationToken cancellationToken = default);
 }
