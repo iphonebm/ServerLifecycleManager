@@ -15,7 +15,7 @@ Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conse
 
 En environnement `Development`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
 
-Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le script de préparation fourni doit être corrigé avant toute utilisation.
+Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le script de préparation externe analysé dans ce document n'est pas fourni comme installateur du projet et doit être corrigé avant toute utilisation.
 
 ## Installation et lancement en local
 
@@ -108,6 +108,22 @@ $env:ConnectionStrings__ServerLifecycleManager = "Server=np:\\.\pipe\MICROSOFT##
 
 L’identité du processus qui exécute l’application (compte local en développement ou identité du pool IIS) doit être autorisée à se connecter à la base. Avec l’authentification Windows, c’est cette identité, et non celle de l’utilisateur du navigateur, qui effectue l’installation. Elle doit pouvoir accéder à `master`, disposer de `CREATE DATABASE` si la base n’existe pas et des droits nécessaires aux migrations ; `db_owner` dans une base existante ne confère pas `CREATE DATABASE`. WID n’est pas un remplacement général de SQL Server Express/Standard : son usage et son support sont associés aux fonctionnalités Windows qui l’installent. Avant d’y héberger la base de cette application, vérifiez que cet usage est autorisé et supporté pour votre environnement Windows ; ne réutilisez pas la base interne d’un autre rôle Windows.
 
+#### Première installation sur SQL Server Express et IIS
+
+1. Publiez le site en `Staging` avec un profil IIS de préproduction contenant `<EnvironmentName>Staging</EnvironmentName>`, puis vérifiez l’environnement affiché dans le bandeau. N’appliquez pas ce réglage au profil de production. Assurez-vous que l’utilisateur administrateur appartient à `SLM_Admin` et que l’identité du pool dispose des droits SQL nécessaires.
+2. Dans **Administration des intégrations → Base de données**, saisissez le serveur et son instance, par exemple `serveur\SQLEXPRESS`, puis le nom de la base. Sélectionnez **Utiliser l’authentification Windows** pour utiliser l’identité du pool, sans mot de passe SQL. Le compte du navigateur et celui utilisé dans SQL Server Management Studio (SSMS) peuvent être différents.
+3. Cliquez sur **Tester la connexion**. En Staging uniquement, si le certificat SQL n’est pas approuvé, la case **Ne pas vérifier le certificat SQL** permet le test et l’installation avec la dérogation décrite ci-dessus. Préférez un certificat approuvé ; hors Staging, la validation reste obligatoire.
+4. Après un test réussi, cliquez sur **Créer la base et installer le schéma**. La base est créée si nécessaire, les migrations en attente sont appliquées et les paramètres sont enregistrés. Une installation réexécutée n’applique pas à nouveau les migrations déjà enregistrées.
+5. Recyclez le pool IIS et vérifiez que le serveur, la base et l’état **Connecté** apparaissent toujours. Vérifiez ensuite l’enregistrement d’un brouillon. Une réponse HTTP 200 seule ne vérifie pas l’accès à SQL.
+
+Dans SSMS, connectez-vous à la même instance que celle affichée dans l’application et actualisez **Bases de données**. Si la base n’apparaît pas, vérifiez les filtres et les droits du compte SSMS. `SELECT @@SERVERNAME, SERVERPROPERTY('InstanceName'), DB_ID(N'NomDeLaBase'), SUSER_SNAME();` aide à vérifier l’instance, la visibilité de la base et l’identité courante ; une valeur `NULL` pour `DB_ID` peut aussi résulter d’un manque de droits.
+
+#### Diagnostic et sauvegardes
+
+Si la création ou les migrations réussissent mais que l’enregistrement échoue avec `0x80070005`, vérifiez les droits d’écriture de l’identité du pool sur le dossier indiqué par le message ; le fichier Windows contient des paramètres non secrets mais doit être protégé contre les modifications non autorisées. Si la configuration est illisible après recyclage, vérifiez le chemin, les droits et, pour une ancienne connexion chiffrée, les clés Data Protection. Avant de modifier **Load User Profile** ou l’identité du pool, sauvegardez le fichier et les clés existants ; le chemin et l’accès peuvent changer. Ne supprimez pas les clés : elles protègent aussi les secrets SMTP et des connecteurs.
+
+Avant une suppression de base ou une migration, réalisez et vérifiez une sauvegarde SQL Server et conservez séparément les paramètres et clés nécessaires, dans un emplacement protégé. Une copie des clés liées à Windows ou un fichier ZIP seul ne garantit pas la restauration des secrets sur une autre machine. **L’application ne propose pas encore de page d’archive ni de restauration automatique** ; préparez et testez une procédure de restauration adaptée à l’environnement cible avant de dépendre d’une sauvegarde.
+
 Le panneau SQL affiche le serveur configuré et un état de connectivité : la connexion applicative à la base est vérifiée à l’ouverture de la page, après installation et à la demande avec **Actualiser l’état**. L’état est celui du dernier test horodaté, pas une surveillance continue. Il est distinct du test des champs du formulaire, qui vérifie la connexion à `master` pour l’installation. Si les paramètres enregistrés sont illisibles, l’état signale l’erreur au lieu d’affirmer que la connexion fonctionne.
 
 Le journal sous les paramètres SQL affiche les démarrages et résultats des tests et installations lancés dans cette page. Il conserve au maximum 100 événements en mémoire, sans mot de passe ni chaîne de connexion, et disparaît lorsque la page est rechargée ; il ne remplace pas les journaux du serveur.
@@ -118,7 +134,7 @@ Si l’authentification SQL est nécessaire pour SQL Server classique, fournisse
 
 L’onglet **Courriel (SMTP)** de `/administration` permet aux administrateurs de configurer l’hôte, le port, l’expéditeur, le délai, TLS implicite ou STARTTLS, et l’authentification, puis de tester l’envoi à une adresse choisie. Le service `IEmailSender` utilise la configuration enregistrée. Aucune connexion SMTP en clair n’est utilisée.
 
-Configurez d’abord `ConnectionStrings:ServerLifecycleManager` de façon sécurisée, testez la connexion dans l’onglet **Base de données**, puis appliquez le schéma avec **Créer / mettre à jour les tables**. Renseignez ensuite les valeurs SMTP dans l’interface. Le mot de passe n’est jamais renvoyé au navigateur : il est chiffré par ASP.NET Core Data Protection avant stockage SQL. Un champ mot de passe vide conserve le secret déjà enregistré ; désactiver l’authentification supprime les identifiants sauvegardés. Les valeurs d’options `Email` dans `appsettings.json` ne servent que de configuration de secours si aucune ligne SMTP n’existe.
+Configurez d’abord la connexion SQL de façon sécurisée, testez-la dans l’onglet **Base de données**, puis appliquez le schéma avec **Créer la base et installer le schéma**. Renseignez ensuite les valeurs SMTP dans l’interface. Le mot de passe n’est jamais renvoyé au navigateur : il est chiffré par ASP.NET Core Data Protection avant stockage SQL. Un champ mot de passe vide conserve le secret déjà enregistré ; désactiver l’authentification supprime les identifiants sauvegardés. Les valeurs d’options `Email` dans `appsettings.json` ne servent que de configuration de secours si aucune ligne SMTP n’existe.
 
 En production IIS, préservez les clés Data Protection entre redémarrages et déploiements, et protégez leur accès au même niveau que le secret SMTP. Pour plusieurs instances Web, configurez un dépôt partagé et un nom d’application identique pour les clés. Une passerelle par relais IP peut laisser les identifiants vides si elle autorise l’identité ou le serveur de l’application.
 
