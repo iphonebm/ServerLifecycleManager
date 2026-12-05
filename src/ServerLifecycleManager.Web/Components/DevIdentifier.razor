@@ -1,8 +1,8 @@
 @inject IWebHostEnvironment Environment
 
-@if (Environment.IsDevelopment())
+@if (Environment.IsDevelopment() || Environment.IsStaging())
 {
-	<span class="dev-identifier" title="Repère d’interface disponible uniquement en développement">@Id</span>
+	<span class="dev-identifier" title="Repère d’interface disponible en développement et en préproduction">@Id</span>
 }
 
 @code {

@@ -13,7 +13,7 @@ SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local.
 
 Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conservé dans le navigateur utilisé, et non synchronisé entre appareils ou comptes. Le bandeau affiche à côté du profil l’environnement ASP.NET Core effectif, par exemple `Staging` ou `Production` ; il ne s’agit pas de la configuration de compilation `Release`.
 
-En environnement `Development`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
+En environnements `Development` et `Staging`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
 
 Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le script de préparation externe analysé dans ce document n'est pas fourni comme installateur du projet et doit être corrigé avant toute utilisation.
 
