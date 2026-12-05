@@ -147,10 +147,19 @@
 		<MudTabPanel Text="Base de données">
 			<DevIdentifier Id="ONGLET-ADMIN-BASE-DONNEES" />
 			<MudPaper Class="admin-card pa-5" Elevation="0">
-				<MudText Typo="Typo.h6" GutterBottom="true">SQL Server</MudText>
+				<div class="admin-actions mb-2">
+					<MudText Typo="Typo.h6">SQL Server</MudText>
+					<MudChip T="string" Size="Size.Small" Variant="Variant.Outlined" Color="@SqlConnectionStatusColor">@SqlConnectionStatusText</MudChip>
+					<MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(_checkingConfiguredSql || _updatingSchema || _databaseSettings?.HasLoadError == true || _sqlServerInfo?.IsConfigured != true)" OnClick="CheckConfiguredSqlAsync">Actualiser l’état</MudButton>
+				</div>
+				<MudText Typo="Typo.body2">Serveur configuré : @(_databaseSettings?.HasLoadError == true ? "indisponible (paramètres enregistrés illisibles)" : _sqlServerInfo?.IsConfigured == true ? _sqlServerInfo.Server : "non configuré")</MudText>
+				@if (_configuredSqlResult is not null)
+				{
+					<MudText Typo="Typo.caption">Base : @_sqlServerInfo?.Database — vérifié le @_configuredSqlResult.CheckedAt.ToLocalTime().ToString("g") — @_configuredSqlResult.Message</MudText>
+				}
 				@if (!string.IsNullOrWhiteSpace(_databaseSettingsMessage))
 				{
-					<MudAlert Severity="@(_databaseSettings?.IsConfigured == true ? Severity.Info : Severity.Warning)" Dense="true" Class="mb-3">@_databaseSettingsMessage</MudAlert>
+					<MudAlert Severity="@(_databaseSettings?.HasLoadError == true || _databaseSettings?.IsConfigured != true ? Severity.Warning : Severity.Info)" Dense="true" Class="mt-2 mb-3">@_databaseSettingsMessage</MudAlert>
 				}
 				<MudText Typo="Typo.body2" Class="mb-4">Renseignez le serveur et le nom de la base. L’authentification SQL utilise le login et le mot de passe ci-dessous ; cochez l’authentification Windows pour utiliser l’identité du processus. Le serveur doit accepter TLS avec un certificat approuvé, sauf dérogation explicite en préproduction. Après validation, l’application peut créer la base et appliquer toutes les migrations. Les paramètres sont enregistrés chiffrés sur le serveur ; redémarrez ensuite l’application.</MudText>
 				<MudGrid Spacing="2">
@@ -176,7 +185,7 @@
 					<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingSqlServer || _updatingSchema" OnClick="TestSqlServerAsync">
 						@(_testingSqlServer ? "Test en cours…" : "Tester la connexion")
 					</MudButton>
-					<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_updatingSchema || _testingSqlServer || !_databaseConnectionTested" OnClick="ApplySchemaAsync">
+					<MudButton Variant="Variant.Filled" Color="Color.Primary" Disabled="_updatingSchema || _testingSqlServer || _checkingConfiguredSql || !_databaseConnectionTested" OnClick="ApplySchemaAsync">
 						@(_updatingSchema ? "Création / mise à jour…" : "Créer la base et installer le schéma")
 					</MudButton>
 				</div>
@@ -298,6 +307,7 @@
 	private bool _testingNutanix;
 	private bool _testingActiveDirectory;
 	private bool _testingSqlServer;
+	private bool _checkingConfiguredSql;
 	private bool _updatingSchema;
 	private bool _databaseConnectionTested;
 	private bool _databaseUseWindowsAuthentication;
@@ -353,6 +363,7 @@
 	private string _nutanixUsername = string.Empty;
 	private string _nutanixPassword = string.Empty;
 	private IntegrationConnectionStatus? _sqlServerResult;
+	private IntegrationConnectionStatus? _configuredSqlResult;
 	private SqlServerConnectionInfo? _sqlServerInfo;
 	private SqlServerConnectionAdminSettings? _databaseSettings;
 	private string _databaseSettingsMessage = string.Empty;
@@ -379,6 +390,45 @@
 		_databaseSettingsMessage = _databaseSettings.Message;
 		await LoadConnectorSettingsAsync();
 		await LoadSmtpSettingsAsync();
+	}
+
+	private Color SqlConnectionStatusColor => _databaseSettings?.HasLoadError == true ? Color.Error
+		: _checkingConfiguredSql || _configuredSqlResult is null ? Color.Default
+		: _configuredSqlResult.IsSuccess ? Color.Success : Color.Error;
+
+	private string SqlConnectionStatusText => _databaseSettings?.HasLoadError == true ? "Configuration illisible"
+		: _checkingConfiguredSql ? "Vérification en cours…"
+		: _sqlServerInfo?.IsConfigured != true ? "Non configuré"
+		: _configuredSqlResult is null ? "Non vérifié"
+		: _configuredSqlResult.IsSuccess ? "Connecté" : "Connexion échouée";
+
+	protected override async Task OnAfterRenderAsync(bool firstRender)
+	{
+		if (firstRender)
+		{
+			await CheckConfiguredSqlAsync();
+			StateHasChanged();
+		}
+	}
+
+	private async Task CheckConfiguredSqlAsync()
+	{
+		if (_checkingConfiguredSql || _updatingSchema || _databaseSettings?.HasLoadError == true || _sqlServerInfo?.IsConfigured != true)
+		{
+			return;
+		}
+
+		_checkingConfiguredSql = true;
+		_configuredSqlResult = null;
+		StateHasChanged();
+		try
+		{
+			_configuredSqlResult = await ConnectionTester.TestSqlServerAsync();
+		}
+		finally
+		{
+			_checkingConfiguredSql = false;
+		}
 	}
 
 	private async Task LoadConnectorSettingsAsync()
@@ -633,6 +683,7 @@
 	private async Task ApplySchemaAsync()
 	{
 		_updatingSchema = true;
+		_configuredSqlResult = null;
 		var settings = GetSqlServerConnectionSettings();
 		var skipValidation = _databaseSkipCertificateValidationForTest;
 		AddSqlConsoleEntry($"Création de la base et installation du schéma démarrées : {(skipValidation ? "certificat non vérifié" : "validation TLS habituelle")}.");
@@ -649,12 +700,17 @@
 				_databaseSettings = SqlServerSetupManager.GetSettings();
 				_databaseHasPassword = _databaseSettings.HasPassword;
 				_databaseSettingsMessage = _databaseSettings.Message;
+				_sqlServerInfo = ConnectionTester.GetSqlServerConnectionInfo();
 			}
 		}
 		finally
 		{
 			if (!completed) AddSqlConsoleEntry("Installation interrompue par une erreur inattendue. Consultez les journaux du serveur.");
 			_updatingSchema = false;
+		}
+		if (_schemaResult?.IsSuccess == true)
+		{
+			await CheckConfiguredSqlAsync();
 		}
 	}
 

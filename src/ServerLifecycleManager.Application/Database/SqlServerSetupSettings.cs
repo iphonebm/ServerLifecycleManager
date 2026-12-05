@@ -17,7 +17,8 @@ public sealed record SqlServerConnectionAdminSettings(
 	bool IsConfigured,
 	bool HasPassword,
 	string Message,
-	bool TrustServerCertificate = false);
+	bool TrustServerCertificate = false,
+	bool HasLoadError = false);
 
 public interface ISqlServerSetupManager
 {

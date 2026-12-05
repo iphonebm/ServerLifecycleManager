@@ -28,7 +28,7 @@ public sealed class SqlServerSetupManager(
 		if (string.IsNullOrWhiteSpace(connectionString))
 		{
 			return new SqlServerConnectionAdminSettings(string.Empty, "ServerLifecycleManager", string.Empty, false, false, false,
-				_loadError ?? "Saisissez les paramètres SQL Server pour configurer la base.");
+				_loadError ?? "Saisissez les paramètres SQL Server pour configurer la base.", HasLoadError: _loadError is not null);
 		}
 
 		try
@@ -42,12 +42,13 @@ public sealed class SqlServerSetupManager(
 				!string.IsNullOrWhiteSpace(builder.DataSource) && !string.IsNullOrWhiteSpace(builder.InitialCatalog),
 				!builder.IntegratedSecurity && !string.IsNullOrWhiteSpace(builder.Password),
 				_loadError ?? string.Empty,
-				environment.IsStaging() && !DatabaseConnectionStringPolicy.IsWidNamedPipe(builder.DataSource) && builder.TrustServerCertificate);
+				environment.IsStaging() && !DatabaseConnectionStringPolicy.IsWidNamedPipe(builder.DataSource) && builder.TrustServerCertificate,
+				HasLoadError: _loadError is not null);
 		}
 		catch (ArgumentException)
 		{
 			return new SqlServerConnectionAdminSettings(string.Empty, "ServerLifecycleManager", string.Empty, false, false, false,
-				"La chaîne de connexion SQL configurée sur l’hôte est invalide.");
+				_loadError ?? "La chaîne de connexion SQL configurée sur l’hôte est invalide.", HasLoadError: _loadError is not null);
 		}
 	}
 
