@@ -1,5 +1,6 @@
 ﻿@inherits LayoutComponentBase
 @inject IJSRuntime JS
+@inject IWebHostEnvironment Environment
 
 <MudThemeProvider @bind-IsDarkMode="_isDarkMode" />
 <MudPopoverProvider />
@@ -13,6 +14,7 @@
         <MudSpacer />
         <AuthorizeView>
             <Authorized>
+                <MudText Typo="Typo.caption" Class="environment-label" title="Environnement ASP.NET Core">@Environment.EnvironmentName</MudText>
                 <DevIdentifier Id="MENU-PROFIL" />
                 <MudTooltip Text="Paramètres du profil">
                     <MudIconButton Icon="@Icons.Material.Filled.AccountCircle" Color="Color.Inherit" Href="/profil" aria-label="Paramètres du profil" />

@@ -11,7 +11,7 @@ Application intranet de gestion des demandes de réforme de serveurs.
 
 SQL Server et IIS ne sont pas nécessaires pour lancer l’application en local. En environnement `Development`, l’application utilise automatiquement une identité locale de démonstration avec accès administrateur, afin de tester le tableau de bord sans domaine. Cette identité de développement n’est pas une authentification réelle : ne déployez jamais l’application avec l’environnement `Development` ni ne l’exposez sur le réseau. Dans les autres environnements, l’authentification Windows/AD protège l’administration, réservée au groupe `SLM_Admin`. La connexion SQL Server peut être configurée et testée depuis l’administration ; le schéma initial, l’audit et les fiches brouillon disposent déjà de migrations EF Core, tandis que le workflow métier détaillé reste à créer.
 
-Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conservé dans le navigateur utilisé, et non synchronisé entre appareils ou comptes.
+Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conservé dans le navigateur utilisé, et non synchronisé entre appareils ou comptes. Le bandeau affiche à côté du profil l’environnement ASP.NET Core effectif, par exemple `Staging` ou `Production` ; il ne s’agit pas de la configuration de compilation `Release`.
 
 En environnement `Development`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
 
