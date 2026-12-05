@@ -2,11 +2,33 @@
 
 ## Périmètre
 
-Un script de préparation de serveur fourni pour la préproduction a été analysé : `Install-SLM-PreprodServer.ps1`. Il prévoit IIS, l'authentification Windows, Web Deploy, le Hosting Bundle .NET 10, SQL Server Express, une base SQL et une publication depuis Visual Studio. Il cible notamment un serveur autonome en groupe de travail ; il ne crée ni domaine Active Directory ni DNS. Une publication Web Deploy réussie ne garantit pas que l'application démarre, que les migrations sont appliquées ou que les autorisations fonctionnent.
+Le dépôt contient `scripts/Install-SLM-StagingServer.ps1`, une adaptation prudente du script externe de préparation pour un serveur Windows autonome neuf en groupe de travail. Elle crée un site IIS HTTPS, un pool, des groupes locaux, une règle de pare-feu ciblée et une base SQL locale avec un accès pour le pool. Elle ne crée ni domaine Active Directory ni DNS.
 
-**Ce script n'est pas fourni comme installateur du projet et ne doit pas être exécuté en l'état.** La liste ci-dessous conserve les points à corriger et à valider avant son intégration opérationnelle. Les adresses, comptes et certificats d'un environnement ne doivent pas être incorporés au dépôt.
+**Ce script n'a pas encore été validé de bout en bout sur Windows Server.** Testez-le d'abord sur une VM isolée avec instantané et sauvegardes. Il ne formate pas le serveur, ne supprime pas les ressources existantes et ne les remplace pas : utilisez des noms libres. Une erreur peut laisser des ressources partiellement créées ; inspectez-les avant toute reprise et ne supprimez rien sans vérifier son propriétaire.
 
-## Points à corriger dans l'installateur
+### Prérequis et exécution
+
+- Installer IIS avec Windows Authentication et la console IIS, puis le Hosting Bundle ASP.NET Core 10, ainsi qu'une instance SQL Server Express locale démarrée. Utiliser des médias officiels vérifiés et traiter tout redémarrage requis. Le compte exécutant le script doit être administrateur Windows et disposer des droits SQL nécessaires pour créer base, login et utilisateur.
+- Publier l'application dans un dossier dédié ; le `web.config` publié doit contenir `ASPNETCORE_ENVIRONMENT=Staging`. Installer dans `LocalMachine\My` un certificat HTTPS avec clé privée, valable, approuvé par les clients et dont le SAN correspond au nom DNS. Configurer la résolution du nom et vérifier l'accès réseau en dehors du script.
+- Le script crée une règle entrante HTTPS pour les adresses IP ou sous-réseaux CIDR explicitement fournis. D'autres règles de pare-feu peuvent aussi autoriser le trafic : les auditer séparément. Isoler le serveur pendant la préparation ; le script ne limite pas Web Deploy ni SQL Server.
+- Exécuter Windows PowerShell 5.1 en administrateur. Exemple à adapter, avec des adresses et un certificat propres à l'environnement :
+
+```powershell
+.\scripts\Install-SLM-StagingServer.ps1 `
+    -HostName 'slm-staging.exemple.intra' `
+    -CertificateThumbprint '0123456789ABCDEF0123456789ABCDEF01234567' `
+    -PublishedPath 'C:\Sites\SLM-Staging' `
+    -AllowedRemoteAddress '192.0.2.0/24' `
+    -WhatIf
+```
+
+`-WhatIf` exécute les contrôles préalables, y compris une connexion SQL de lecture, sans créer de ressources. Après examen du plan et des prérequis, relancer sans `-WhatIf` et confirmer. Le script refuse tout site, pool, base, login, règle nommée ou liaison HTTPS sur le port déjà présent ; il ne réconcilie pas une installation partielle. Les groupes déjà présents sont conservés sans changement de membres. Aucun utilisateur n'est ajouté automatiquement à `SLM_Admin`.
+
+La base créée est vide et l'identité virtuelle du pool reçoit `db_owner` dans cette base, pas `CREATE DATABASE` au niveau serveur. La connexion locale SQL utilisée par le script chiffre le transport mais ne vérifie pas le certificat : réserver cette étape au serveur isolé. Dans l'application, configurer ensuite la connexion Windows vers l'instance et la base créées, tester et appliquer explicitement les migrations. Réduire les droits selon les besoins d'exploitation. Vérifier également l'écriture du fichier SQL, les clés Data Protection, l'accès administrateur, le recyclage et l'enregistrement d'un brouillon.
+
+Le script ne télécharge ni n'installe IIS, SQL Express, le Hosting Bundle ou Web Deploy ; il ne modifie ni WMSvc ni les liaisons HTTP.sys de Web Deploy. La publication distante, les restrictions du port 8172, la délégation IIS et la persistance des clés Data Protection restent à configurer et tester séparément. Aucun certificat auto-signé n'est créé automatiquement. Les adresses, comptes et secrets réels ne doivent pas être incorporés au dépôt.
+
+## Points à corriger dans l'ancien script externe
 
 - La version fournie a été modifiée pour ne plus désactiver le pare-feu, mais n'utilise toujours pas son paramètre de restriction d'adresse distante et ne crée aucune règle. Créer et vérifier des règles entrantes limitées aux adresses et ports explicitement autorisés ; contrôler également les règles IIS existantes. L'accès à Web Deploy sur 8172 doit être limité aux postes de publication autorisés, pas ouvert sur Internet. Si une version précédente a désactivé le pare-feu, le rétablir séparément après vérification des règles.
 - `SupportsShouldProcess` est déclaré mais les opérations ne sont pas protégées par `ShouldProcess` : `-WhatIf` ne constitue donc pas une simulation fiable. Protéger toutes les modifications et les processus d'installation, et tester les scénarios `-WhatIf`, première installation et réexécution.
@@ -22,7 +44,7 @@ Un script de préparation de serveur fourni pour la préproduction a été analy
 
 Hors `Development`, l'application utilise l'authentification Windows et réserve l'administration au groupe `SLM_Admin`. Le script externe prévoit les groupes locaux `SLM_Admin`, `SLM_Technicien`, `SLM_Exploitation`, `SLM_Demandeur` et `SLM_Validateur` s'ils n'existent pas, sans ajouter de membres ni créer de compte administrateur propre à l'application. Il ne transfère ni ne supprime les anciens groupes. Ajouter manuellement les membres appropriés avant déploiement et tester l'accès administrateur. Appliquer la migration des rôles après sauvegarde, conformément au README. En groupe de travail, la portée des comptes locaux, l'authentification des postes distants et la résolution du groupe doivent être validées ; le connecteur LDAP ne remplace pas l'authentification Windows du site.
 
-Le nom ou l'adresse d'accès est fourni au lancement via `HostName` ; pour un certificat temporaire, fournir les IP d'accès via `CertificateIpAddresses`. Aucune adresse de l'environnement n'est préremplie. Les adresses de certificat ne constituent pas une restriction réseau.
+Le nouveau script exige un nom DNS `HostName`, un certificat existant et des adresses ou sous-réseaux autorisés. Aucune adresse réelle de l'environnement n'est préremplie. Les adresses du certificat ne constituent pas une restriction réseau.
 
 Utiliser `Staging` pour la préproduction, jamais `Development` sur un serveur exposé : en développement une identité fictive reçoit les droits administrateur. Ne pas interpréter le succès de publication comme une vérification d'accès.
 

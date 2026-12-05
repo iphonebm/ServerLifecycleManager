@@ -15,7 +15,7 @@ Le thème clair ou sombre se règle dans **Paramètres du profil**. Il est conse
 
 En environnements `Development` et `Staging`, des étiquettes discrètes comme `PAGE-ADMINISTRATION` et `ONGLET-ADMIN-WORKFLOWS` identifient les principales pages, rubriques et formulaires. Communiquez ces repères pour préciser une demande de modification. Elles ne s’affichent pas dans les autres environnements.
 
-Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le script de préparation externe analysé dans ce document n'est pas fourni comme installateur du projet et doit être corrigé avant toute utilisation.
+Pour la préproduction IIS, consultez [les prérequis, risques et vérifications](documentation/Preproduction.md). Le dépôt contient `scripts/Install-SLM-StagingServer.ps1` pour préparer les ressources d'un serveur autonome neuf ; ses prérequis, étapes manuelles et limites de validation sont précisés dans ce document. Testez-le d'abord sur une VM isolée.
 
 ## Installation et lancement en local
 
