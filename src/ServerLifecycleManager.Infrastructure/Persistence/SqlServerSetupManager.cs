@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -18,6 +19,7 @@ public sealed class SqlServerSetupManager(
 {
 	private const string ConnectionStringName = "ServerLifecycleManager";
 	private const string ConnectionStringConfigurationKey = "ConnectionStrings:ServerLifecycleManager";
+	private const string WindowsSettingsPrefix = "SLM-WINDOWS-CONNECTION-1\n";
 	private readonly IDataProtector _protector = dataProtectionProvider.CreateProtector("ServerLifecycleManager.DatabaseConnection.v1");
 	private readonly SemaphoreSlim _settingsLock = new(1, 1);
 	private string? _loadError;
@@ -62,20 +64,14 @@ public sealed class SqlServerSetupManager(
 
 		try
 		{
-			var protectedConnectionString = await File.ReadAllTextAsync(path, cancellationToken);
-			if (string.IsNullOrWhiteSpace(protectedConnectionString))
-			{
-				throw new InvalidDataException("The protected SQL Server connection settings file is empty.");
-			}
-
-			var connectionString = _protector.Unprotect(protectedConnectionString);
-			_ = new SqlConnectionStringBuilder(connectionString);
+			var savedSettings = await File.ReadAllTextAsync(path, cancellationToken);
+			var connectionString = ReadSavedConnectionString(savedSettings);
 			configuration[ConnectionStringConfigurationKey] = connectionString;
 			_loadError = null;
 		}
-		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException)
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or ArgumentException or JsonException or InvalidDataException)
 		{
-			_loadError = "Les paramètres SQL enregistrés ne peuvent pas être lus ou déchiffrés. Vérifiez les clés de protection des données et les droits du compte de service.";
+			_loadError = "Les paramètres SQL enregistrés sont illisibles, invalides ou ne peuvent pas être déchiffrés. Vérifiez les droits du compte de service et les clés de protection des données.";
 			logger.LogError("Saved SQL Server connection settings could not be loaded: {ExceptionType}", exception.GetType().Name);
 		}
 	}
@@ -290,22 +286,68 @@ public sealed class SqlServerSetupManager(
 		}
 	}
 
+	private string ReadSavedConnectionString(string savedSettings)
+	{
+		if (string.IsNullOrWhiteSpace(savedSettings))
+		{
+			throw new InvalidDataException("The SQL Server connection settings file is empty.");
+		}
+
+		if (!savedSettings.StartsWith(WindowsSettingsPrefix, StringComparison.Ordinal))
+		{
+			var protectedConnectionString = _protector.Unprotect(savedSettings);
+			_ = new SqlConnectionStringBuilder(protectedConnectionString);
+			return protectedConnectionString;
+		}
+
+		var settings = JsonSerializer.Deserialize<WindowsConnectionSettings>(savedSettings[WindowsSettingsPrefix.Length..]);
+		if (settings is null || string.IsNullOrWhiteSpace(settings.Server) || settings.Server.Length > 256
+			|| string.IsNullOrWhiteSpace(settings.Database) || settings.Database.Length > 128)
+		{
+			throw new InvalidDataException("The Windows SQL Server connection settings are invalid.");
+		}
+
+		var builder = new SqlConnectionStringBuilder
+		{
+			DataSource = settings.Server,
+			InitialCatalog = settings.Database,
+			IntegratedSecurity = true,
+			TrustServerCertificate = settings.TrustServerCertificate,
+			ConnectTimeout = 15,
+			PersistSecurityInfo = false,
+			ApplicationName = "ServerLifecycleManager"
+		};
+		return DatabaseConnectionStringPolicy.EnforceTransportSecurity(builder.ConnectionString, environment.IsStaging());
+	}
+
+	private sealed record WindowsConnectionSettings(string Server, string Database, bool TrustServerCertificate);
+
+	private string FormatSavedConnectionString(string connectionString)
+	{
+		var builder = new SqlConnectionStringBuilder(connectionString);
+		if (builder.IntegratedSecurity)
+		{
+			return WindowsSettingsPrefix + JsonSerializer.Serialize(new WindowsConnectionSettings(
+				builder.DataSource, builder.InitialCatalog, builder.TrustServerCertificate));
+		}
+
+		try
+		{
+			return _protector.Protect(connectionString);
+		}
+		catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException)
+		{
+			throw new DatabaseSettingsSaveException("protection", $"La protection des données a échoué ({exception.GetType().Name}, code 0x{exception.HResult:X8}). Vérifiez la persistance des clés Data Protection, le profil et les droits de l’identité du pool IIS ; consultez les journaux du serveur.", exception);
+		}
+	}
+
 	private async Task SaveConnectionStringAsync(string connectionString, CancellationToken cancellationToken)
 	{
 		await _settingsLock.WaitAsync(cancellationToken);
 		try
 		{
-			string protectedConnectionString;
-			try
-			{
-				protectedConnectionString = _protector.Protect(connectionString);
-			}
-			catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or CryptographicException or InvalidOperationException)
-			{
-				throw new DatabaseSettingsSaveException("protection", $"La protection des données a échoué ({exception.GetType().Name}, code 0x{exception.HResult:X8}). Vérifiez la persistance des clés Data Protection, le profil et les droits de l’identité du pool IIS ; consultez les journaux du serveur.", exception);
-			}
-
-			await WriteProtectedConnectionStringAsync(GetSettingsFilePath(), protectedConnectionString, cancellationToken);
+			var savedSettings = FormatSavedConnectionString(connectionString);
+			await WriteProtectedConnectionStringAsync(GetSettingsFilePath(), savedSettings, cancellationToken);
 		}
 		finally
 		{
