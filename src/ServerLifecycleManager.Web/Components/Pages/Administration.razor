@@ -187,6 +187,24 @@
 					<MudAlert Severity="@(_schemaResult.IsSuccess ? Severity.Success : Severity.Error)" Class="mt-4">@_schemaResult.Message</MudAlert>
 				}
 			</MudPaper>
+			<MudPaper Class="admin-card sql-console pa-4 mt-4" Elevation="0" Outlined="true">
+				<DevIdentifier Id="PANNEAU-JOURNAL-SQL" />
+				<div class="admin-actions mb-2">
+					<MudText Typo="Typo.subtitle1">Journal des tentatives SQL</MudText>
+					<MudButton Variant="Variant.Text" Size="Size.Small" Disabled="@(_sqlConsoleEntries.Count == 0)" OnClick="ClearSqlConsole">Effacer</MudButton>
+				</div>
+				<MudText Typo="Typo.caption">Journal temporaire de cette page, limité aux 100 derniers événements ; il ne contient ni mot de passe ni chaîne de connexion.</MudText>
+				<div class="sql-console-output mt-2" role="log" aria-label="Journal des tentatives SQL" aria-live="polite" aria-relevant="additions">
+					@if (_sqlConsoleEntries.Count == 0)
+					{
+						<div>Aucune tentative dans cette page.</div>
+					}
+					@foreach (var entry in _sqlConsoleEntries)
+					{
+						<div>[@entry.Time.ToLocalTime().ToString("dd/MM/yyyy HH:mm:ss")] @entry.Message</div>
+					}
+				</div>
+			</MudPaper>
 		</MudTabPanel>
 
 		<MudTabPanel Text="Courriel (SMTP)">
@@ -281,6 +299,7 @@
 	private bool _databaseUseWindowsAuthentication;
 	private bool _databaseSkipCertificateValidationForTest;
 	private bool _databaseHasPassword;
+	private readonly List<SqlConsoleEntry> _sqlConsoleEntries = [];
 	private bool _savingGlpi;
 	private bool _savingMecm;
 	private bool _savingVCenter;
@@ -577,9 +596,13 @@
 		_databaseConnectionTested = false;
 		var settings = GetSqlServerConnectionSettings();
 		var skipValidation = _databaseSkipCertificateValidationForTest;
+		AddSqlConsoleEntry($"Test de connexion démarré — authentification {(settings.UseWindowsAuthentication ? "Windows (identité du processus)" : "SQL")}, {(skipValidation ? "certificat non vérifié (test uniquement)" : "validation TLS habituelle")}.");
+		var completed = false;
 		try
 		{
 			var result = await SqlServerSetupManager.TestConnectionAsync(settings, skipValidation);
+			completed = true;
+			AddSqlConsoleEntry($"Test {(result.IsSuccess ? "réussi" : "échoué")} : {result.Message}");
 			if (skipValidation == _databaseSkipCertificateValidationForTest && settings == GetSqlServerConnectionSettings())
 			{
 				_sqlServerResult = result;
@@ -588,6 +611,7 @@
 		}
 		finally
 		{
+			if (!completed) AddSqlConsoleEntry("Test interrompu par une erreur inattendue. Consultez les journaux du serveur.");
 			_testingSqlServer = false;
 		}
 	}
@@ -604,9 +628,13 @@
 	private async Task ApplySchemaAsync()
 	{
 		_updatingSchema = true;
+		AddSqlConsoleEntry("Création de la base et installation du schéma démarrées avec validation TLS habituelle.");
+		var completed = false;
 		try
 		{
 			_schemaResult = await SqlServerSetupManager.CreateDatabaseAndApplyMigrationsAsync(GetSqlServerConnectionSettings());
+			completed = true;
+			AddSqlConsoleEntry($"Installation du schéma {(_schemaResult.IsSuccess ? "réussie" : "échouée")} : {_schemaResult.Message}");
 			_databaseConnectionTested = false;
 			if (_schemaResult.IsSuccess)
 			{
@@ -618,9 +646,20 @@
 		}
 		finally
 		{
+			if (!completed) AddSqlConsoleEntry("Installation interrompue par une erreur inattendue. Consultez les journaux du serveur.");
 			_updatingSchema = false;
 		}
 	}
+
+	private void AddSqlConsoleEntry(string message)
+	{
+		_sqlConsoleEntries.Add(new(DateTimeOffset.Now, message));
+		if (_sqlConsoleEntries.Count > 100) _sqlConsoleEntries.RemoveAt(0);
+	}
+
+	private void ClearSqlConsole() => _sqlConsoleEntries.Clear();
+
+	private sealed record SqlConsoleEntry(DateTimeOffset Time, string Message);
 
 	private async Task SaveSmtpSettingsAsync()
 	{
