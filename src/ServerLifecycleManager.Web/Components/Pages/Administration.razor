@@ -14,6 +14,7 @@
 @inject ISqlServerSetupManager SqlServerSetupManager
 @inject AuthenticationStateProvider AuthenticationStateProvider
 @inject IEmailSender EmailSender
+@inject IWebHostEnvironment Environment
 
 <PageTitle>Administration</PageTitle>
 
@@ -159,6 +160,14 @@
 					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databaseUsername" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Login SQL" Variant="Variant.Outlined" MaxLength="128" Required="@(!_databaseUseWindowsAuthentication)" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
 					<MudItem xs="12" md="6"><MudTextField T="string" @bind-Value="_databasePassword" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Mot de passe SQL" InputType="InputType.Password" Variant="Variant.Outlined" MaxLength="2000" Placeholder="@(_databaseHasPassword ? "Laisser vide pour conserver le mot de passe actuel" : "Saisir le mot de passe")" Disabled="_databaseUseWindowsAuthentication" /></MudItem>
 				</MudGrid>
+				@if (Environment.IsDevelopment() || Environment.IsStaging())
+				{
+					<MudCheckBox T="bool" @bind-Value="_databaseSkipCertificateValidationForTest" @bind-Value:after="InvalidateDatabaseConnectionTest" Label="Tester sans vérifier le certificat SQL (préproduction uniquement)" Color="Color.Warning" />
+					@if (_databaseSkipCertificateValidationForTest)
+					{
+						<MudAlert Severity="Severity.Warning" Dense="true" Class="mt-2">Le chiffrement reste actif, mais l’identité du serveur SQL n’est pas vérifiée : des identifiants et données peuvent être exposés à un serveur usurpé. Utilisez uniquement un environnement isolé. Ce test ne permet ni de créer la base ni d’enregistrer la connexion.</MudAlert>
+					}
+				}
 				<div class="admin-actions mt-4">
 					<MudButton Variant="Variant.Outlined" Color="Color.Primary" Disabled="_testingSqlServer || _updatingSchema" OnClick="TestSqlServerAsync">
 						@(_testingSqlServer ? "Test en cours…" : "Tester la connexion")
@@ -270,6 +279,7 @@
 	private bool _updatingSchema;
 	private bool _databaseConnectionTested;
 	private bool _databaseUseWindowsAuthentication;
+	private bool _databaseSkipCertificateValidationForTest;
 	private bool _databaseHasPassword;
 	private bool _savingGlpi;
 	private bool _savingMecm;
@@ -565,10 +575,16 @@
 	{
 		_testingSqlServer = true;
 		_databaseConnectionTested = false;
+		var settings = GetSqlServerConnectionSettings();
+		var skipValidation = _databaseSkipCertificateValidationForTest;
 		try
 		{
-			_sqlServerResult = await SqlServerSetupManager.TestConnectionAsync(GetSqlServerConnectionSettings());
-			_databaseConnectionTested = _sqlServerResult.IsSuccess;
+			var result = await SqlServerSetupManager.TestConnectionAsync(settings, skipValidation);
+			if (skipValidation == _databaseSkipCertificateValidationForTest && settings == GetSqlServerConnectionSettings())
+			{
+				_sqlServerResult = result;
+				_databaseConnectionTested = result.IsSuccess && !skipValidation;
+			}
 		}
 		finally
 		{
@@ -579,7 +595,11 @@
 	private SqlServerConnectionSettings GetSqlServerConnectionSettings() =>
 		new(_databaseServer, _databaseName, _databaseUsername, _databasePassword, _databaseUseWindowsAuthentication);
 
-	private void InvalidateDatabaseConnectionTest() => _databaseConnectionTested = false;
+	private void InvalidateDatabaseConnectionTest()
+	{
+		_databaseConnectionTested = false;
+		_sqlServerResult = null;
+	}
 
 	private async Task ApplySchemaAsync()
 	{

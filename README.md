@@ -92,7 +92,7 @@ Chaque workflow peut être exporté en JSON (format versionné, sans identifiant
 
 La page d’administration affiche uniquement le serveur, la base et le mode d’authentification (jamais la chaîne complète) et propose un test en lecture seule. La connexion est lue depuis `ConnectionStrings:ServerLifecycleManager` ou la variable d’environnement `ConnectionStrings__ServerLifecycleManager`. En environnement `Development` uniquement, si aucune valeur n’est fournie, l’application utilise par défaut la même base LocalDB que les outils EF Core. En production, renseignez explicitement la connexion SQL sécurisée.
 
-Pour un SQL Server réseau, l’application impose le chiffrement TLS et la validation du certificat ; l’autorité du certificat doit être approuvée par le serveur applicatif :
+Pour un SQL Server réseau, l’application impose le chiffrement TLS et la validation du certificat ; l’autorité du certificat doit être approuvée par le serveur applicatif. Dans `Staging` ou `Development`, l’administration propose un test ponctuel sans validation du certificat : le canal reste chiffré mais l’identité du serveur n’est pas vérifiée, ce qui expose les identifiants et données à une usurpation. Réservez ce test à un réseau isolé. Il ne modifie pas la connexion enregistrée et ne permet pas de créer la base ni d’utiliser l’application sans certificat approuvé ; un test avec validation reste nécessaire.
 
 ```powershell
 $env:ConnectionStrings__ServerLifecycleManager = "Server=sql01.exemple.intra;Database=ServerLifecycleManager;Integrated Security=True;Encrypt=True;TrustServerCertificate=False"

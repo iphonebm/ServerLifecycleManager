@@ -26,6 +26,7 @@ public interface ISqlServerSetupManager
 
 	Task<IntegrationConnectionStatus> TestConnectionAsync(
 		SqlServerConnectionSettings settings,
+		bool skipCertificateValidationForTest = false,
 		CancellationToken cancellationToken = default);
 
 	Task<DatabaseSchemaUpdateResult> CreateDatabaseAndApplyMigrationsAsync(

@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using ServerLifecycleManager.Application.Database;
 using ServerLifecycleManager.Application.Integrations;
@@ -12,6 +13,7 @@ namespace ServerLifecycleManager.Infrastructure.Persistence;
 public sealed class SqlServerSetupManager(
 	IConfiguration configuration,
 	IDataProtectionProvider dataProtectionProvider,
+	IHostEnvironment environment,
 	ILogger<SqlServerSetupManager> logger) : ISqlServerSetupManager
 {
 	private const string ConnectionStringName = "ServerLifecycleManager";
@@ -78,19 +80,35 @@ public sealed class SqlServerSetupManager(
 
 	public async Task<IntegrationConnectionStatus> TestConnectionAsync(
 		SqlServerConnectionSettings settings,
+		bool skipCertificateValidationForTest = false,
 		CancellationToken cancellationToken = default)
 	{
+		if (skipCertificateValidationForTest && !environment.IsDevelopment() && !environment.IsStaging())
+		{
+			return Failure("Le test sans validation du certificat est réservé aux environnements Development et Staging.");
+		}
 		if (!TryBuildConnectionStrings(settings, out var databaseConnectionString, out var error))
 		{
 			return Failure(error!);
+		}
+		if (skipCertificateValidationForTest && DatabaseConnectionStringPolicy.IsWidNamedPipe(settings.Server))
+		{
+			return Failure("La validation du certificat ne s’applique pas au canal nommé local WID ; désactivez cette option.");
 		}
 
 		try
 		{
 			var masterConnectionString = GetMasterConnectionString(databaseConnectionString);
+			if (skipCertificateValidationForTest)
+			{
+				logger.LogWarning("SQL Server connection test requested without server certificate validation.");
+				masterConnectionString = new SqlConnectionStringBuilder(masterConnectionString) { TrustServerCertificate = true }.ConnectionString;
+			}
 			await TestSqlConnectionAsync(masterConnectionString, cancellationToken);
 			return new IntegrationConnectionStatus("SQL Server", true,
-				"Connexion au serveur SQL et authentification vérifiées. Vous pouvez maintenant créer la base et appliquer son schéma.", DateTimeOffset.UtcNow);
+				skipCertificateValidationForTest
+					? "Test réussi avec TLS, mais sans vérification de l’identité du serveur. Ce test ne permet pas de créer la base ni d’enregistrer la connexion."
+					: "Connexion au serveur SQL et authentification vérifiées. Vous pouvez maintenant créer la base et appliquer son schéma.", DateTimeOffset.UtcNow);
 		}
 		catch (SqlException exception)
 		{
